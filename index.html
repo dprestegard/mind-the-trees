@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mind the Trees</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+15&family=Rubik:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--olive:#3d4630;--deep:#1c2118;--cream:#f4ead0;--ink:#1d2014;--red:#c8382a;--amber:#f2c14e;--big:'Jersey 15','Arial Narrow',sans-serif}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--deep)}
+body{font:15px/1.45 Rubik,system-ui,sans-serif;color:var(--cream);user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+body.flying #view,body.flying #sight{cursor:none}
+button{font:24px/1 var(--big);border:0;border-radius:4px;padding:10px 18px;background:var(--cream);color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #0006}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+button.go{background:var(--red);color:#fff;font-size:32px}
+
+#loading{position:fixed;inset:0;display:grid;place-items:center;font:34px var(--big)}
+
+#hud{position:fixed;inset:0;pointer-events:none;font-family:var(--big);text-shadow:0 2px 0 #000a;line-height:1}
+.plate{position:absolute;background:#1c2118cc;border-radius:6px;padding:8px 12px}
+#altimeter{left:14px;bottom:14px;display:flex;gap:12px;align-items:flex-end}
+#altimeter strong{font:400 56px/.9 var(--big);display:block;min-width:3ch;text-align:right}
+#altimeter small{font-size:17px;display:block}
+#altimeter[data-zone=seen] strong,#altimeter[data-zone=seen] #zone{color:#ff7a62}
+#altimeter[data-zone=low] strong,#altimeter[data-zone=low] #zone{color:var(--amber)}
+#altimeter[data-zone=hidden] #zone{color:#9df0a4}
+#tape{position:relative;width:16px;height:110px;background:#6c7a92;border-radius:3px;overflow:hidden}
+#tape::before{content:'';position:absolute;left:0;right:0;bottom:0;height:19.5%;background:repeating-linear-gradient(90deg,#4f8148 0 4px,#2f5a34 4px 8px)}
+#tape i{position:absolute;left:-2px;right:-2px;height:4px;margin-bottom:-2px;background:#fff}
+#engine-plate{right:14px;bottom:14px;text-align:right;font-size:19px}
+#speed{font-size:40px}
+#throttle{width:150px;height:8px;background:#0008;border-radius:2px;margin:4px 0 8px auto}
+#throttle i{display:block;height:100%;background:var(--amber)}
+#engines{display:flex;gap:6px;justify-content:flex-end}
+#engines i{width:30px;height:30px;border-radius:50%;background:#5fbf62;color:#123;font:400 20px/30px var(--big);text-align:center;font-style:normal;text-shadow:none}
+#engines i:nth-child(3){margin-left:14px}
+#engines i.out{background:var(--red);color:#fff;text-decoration:line-through}
+#top{position:absolute;left:14px;right:14px;top:12px;display:flex;gap:16px;align-items:center}
+#progress{flex:1;max-width:420px;margin:0 auto;height:6px;background:#0007;border-radius:3px;position:relative}
+#progress i{position:absolute;top:-5px;width:8px;height:16px;margin-left:-4px;background:var(--cream);border-radius:2px}
+#progress b{position:absolute;top:-3px;left:69%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--red);border:2px solid var(--cream)}
+#stripmap{position:absolute;right:14px;top:30px;border:3px solid #1c2118cc;border-radius:6px;opacity:.92}
+@media(max-height:560px){#stripmap{width:119px;height:140px}}
+#foliage{position:absolute;right:0;top:0;font-size:22px;color:#e4f7b4;white-space:nowrap;text-shadow:0 2px 0 #0009,0 0 4px #000a}
+#snag,#warn{position:absolute;left:50%;transform:translateX(-50%);padding:8px 18px;border-radius:5px;white-space:nowrap;background:var(--red)}
+#snag{top:24%;font-size:30px}
+#warn{top:12%;font-size:30px}
+#warn[data-kind=lock],#warn[data-kind=flak]{background:#8a5a14}
+#warn[data-kind=now]{font-size:46px;background:#fff;color:var(--red);text-shadow:none;animation:blink .24s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+#lockbar{position:absolute;left:50%;top:calc(12% + 46px);width:220px;margin-left:-110px;height:8px;background:#0009;border-radius:3px;overflow:hidden}
+#lockbar i{display:block;height:100%;background:#ff5a42}
+#threats i{position:absolute;width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:30px solid #ff5a42;filter:drop-shadow(0 2px 0 #000a)}
+#wing{position:absolute;left:14px;top:40px;display:grid;gap:4px}
+.wslot{display:grid;grid-template-columns:max-content 108px 56px;gap:8px;align-items:center;background:#1c2118cc;border-radius:5px;padding:4px 10px;font-size:19px}
+.wslot b{font-weight:400;color:var(--amber);min-width:2.4ch}
+.wslot small{font-size:16px;text-align:right}
+.wslot[data-state=active]{background:#7a3f78ee}
+.wslot[data-state=ready] small{color:#9df0a4}
+.wslot[data-state=wait],.wslot[data-state=none]{opacity:.6}
+#stick{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px;border:2px solid #fff3;border-radius:50%}
+#stick i{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;background:#fff;border-radius:50%;box-shadow:0 0 0 2px #0008}
+
+#sight{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+#radio{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);width:max-content;max-width:min(640px,calc(100% - 32px));background:#1c2118e8;border-left:5px solid var(--cream);border-radius:4px;padding:7px 14px;font-size:17px;pointer-events:none;z-index:5}
+#radio b{font:400 19px var(--big);color:var(--amber);margin-right:10px}
+#radio[data-who=pomidorov]{border-color:var(--red)}
+#radio[data-who=pomidorov] b{color:#ff7a62}
+#radio[data-who=bombardier]{border-color:#7fb6e8}
+#radio[data-who=bombardier] b{color:#a8d4ff}
+@media(min-width:900px){#radio{bottom:22px}}
+body.sighting #radio{bottom:auto;top:10px}
+
+.card{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:flex-start;padding:clamp(12px,3vw,34px);pointer-events:none;overflow:auto}
+.card>div{pointer-events:auto;background:#2b3222f2;border:2px solid #6c7652;border-radius:10px;padding:18px 22px;width:min(470px,100%);max-height:100%;overflow:auto;box-shadow:0 8px 0 #0005;margin-top:auto}
+h1{font:400 clamp(38px,6vw,60px)/.92 var(--big);margin-bottom:6px}
+h2{font:400 34px/1 var(--big);margin-bottom:8px}
+h3{font:400 22px/1 var(--big);color:var(--amber);margin:10px 0 6px}
+.card p{margin-bottom:10px}
+.keys{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0 0 14px}
+.keys dt{font:400 19px var(--big);color:var(--amber)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+dl.results{display:grid;grid-template-columns:max-content 1fr;gap:2px 18px;margin:6px 0 12px;align-items:baseline}
+dl.results dd{font:400 20px var(--big);text-align:right}
+#medal{font:400 26px var(--big);color:var(--amber);display:block}
+#over>div{width:min(560px,100%)}
+#projector{float:right;margin:0 0 8px 12px;background:#0b0c08;padding:6px;border-radius:4px}
+#film{display:block;width:200px;height:150px}
+#postcard{background:var(--cream);color:var(--ink);border-radius:3px;padding:10px 14px;margin-bottom:12px;transform:rotate(-1deg);box-shadow:0 3px 0 #0005}
+#postcard p{font:400 21px/1.15 var(--big);margin-bottom:4px}
+#postcard small{opacity:.7}
+
+#briefing{position:fixed;inset:0;background:#0b0c08;display:grid;place-items:center}
+#briefing canvas{width:min(100vw,177.78vh);aspect-ratio:16/9;image-rendering:pixelated;display:block}
+#briefing button{position:absolute;right:16px;top:14px;font-size:20px;padding:6px 14px;z-index:6}
+
+#warroom{position:fixed;inset:0;background:#20261a;overflow:auto;padding:clamp(10px,2vw,24px)}
+#warroom .sheet{max-width:1280px;margin:0 auto;display:grid;gap:12px}
+#warroom h2{margin:0}
+#map{width:100%;height:auto;display:block;border:3px solid #6c7652;border-radius:6px;cursor:grab;touch-action:none;background:#000}
+#warroom .columns{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+.slots,.gadgets{display:grid;gap:8px}
+.slot{display:grid;grid-template-columns:max-content 1fr;gap:12px;align-items:center;text-align:left;padding:8px 12px}
+.slot:not(:has(b)){grid-template-columns:1fr}
+.slot b{font:400 30px var(--big);color:var(--red)}
+.slot small{display:block;font:13px/1.35 Rubik,system-ui,sans-serif;margin-top:2px}
+.slot[aria-pressed=true]{background:var(--amber)}
+.slot[aria-pressed=false]{opacity:.7}
+.legend{font-size:13px;opacity:.85}
+.estimate{font-style:italic;min-height:3em;margin-top:8px}
+.routes{display:flex;gap:8px;flex-wrap:wrap}
+.routes button{font-size:20px;padding:6px 12px}
+
+#options{margin-top:16px}
+fieldset{border:0;border-top:1px solid #6c7652;padding-top:6px;margin-bottom:10px}
+legend{font:400 22px var(--big);color:var(--amber);padding-right:8px}
+#options label{display:grid;grid-template-columns:142px 1fr 50px;gap:10px;align-items:center;font-size:13px}
+#options label.check{grid-template-columns:18px 1fr;margin-top:4px}
+#options input[type=range]{width:100%;accent-color:var(--amber)}
+#options output{text-align:right;font:400 18px var(--big)}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.presets button,#options>button{font-size:18px;padding:5px 10px}
+#perf{font-size:12px;opacity:.7;margin-top:10px}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="The view from just behind your bomber"></canvas>
+<canvas id="sight" aria-label="The bombsight" hidden></canvas>
+<div id="loading">Planting the country…</div>
+
+<div id="hud" hidden>
+  <div id="top"><div id="progress" title="Progress along the route. The red mark is the silos."><b></b><i></i></div></div>
+  <canvas id="stripmap" width="170" height="200" aria-label="The navigator's map: your route, ahead at the top"></canvas>
+  <div style="position:absolute;right:14px;top:244px"><div id="foliage"></div></div>
+  <div id="wing" aria-label="Your wing"></div>
+  <div id="threats"></div>
+  <div id="warn" role="alert" hidden></div>
+  <div id="lockbar" hidden><i></i></div>
+  <div class="plate" id="altimeter">
+    <div id="tape"><i></i></div>
+    <div><small id="zone">NOBODY LOOKING</small><strong id="alt">0</strong><small>feet</small></div>
+  </div>
+  <div class="plate" id="engine-plate">
+    <div><span id="speed">0</span> knots</div>
+    <div id="throttle"><i></i></div>
+    <div id="engines" aria-label="Engines"><i>1</i><i>2</i><i>3</i><i>4</i></div>
+  </div>
+  <div id="stick"><i></i></div>
+  <div id="snag" hidden>PINE IN THE WING: waggle left and right</div>
+</div>
+
+<div id="radio" hidden aria-live="polite"><b></b><span></span></div>
+
+<section class="card" id="title"><div>
+  <h1>Mind the Trees</h1>
+  <p>Raid 2, <em>Telegraph Poles</em>. Pomidorov has three missile silos and a great many opinions. Plan the raid, then fly the lead B-50 there and back, low.</p>
+  <dl class="keys">
+    <dt>Mouse</dt><dd>Steer. Up climbs. Aims the bombsight.</dd>
+    <dt>W / S</dt><dd>Throttle</dd>
+    <dt>1 2 3</dt><dd>Orders to your wing</dd>
+    <dt>Space, click</dt><dd>Tinsel (chaff). Bombs, at the sight.</dd>
+    <dt>E</dt><dd>Gadget</dd>
+    <dt>Q (hold)</dt><dd>Look back</dd>
+    <dt>M, Esc</dt><dd>Sound, pause</dd>
+  </dl>
+  <div class="row">
+    <button class="go" id="start" type="button">Start the raid</button>
+    <button id="look" type="button">Look and feel</button>
+  </div>
+  <div id="title-options"><div id="options" hidden></div></div>
+</div></section>
+
+<section id="briefing" hidden>
+  <canvas aria-label="General Bunting and his slide projector"></canvas>
+  <button type="button">Skip the briefing</button>
+</section>
+
+<section id="warroom" hidden><div class="sheet">
+  <h2>War room: drag the four yellow points</h2>
+  <canvas id="map" aria-label="Map of the raid. Home is on the left, the silos on the right."></canvas>
+  <p class="legend">Red rings: telegraph poles (S-75). Blue: border radar. Orange: guns. A question mark is somewhere we have only heard about. Hills hide you.</p>
+  <div class="columns">
+    <div>
+      <h3>Route</h3>
+      <div class="routes"></div>
+      <p class="estimate"></p>
+    </div>
+    <div>
+      <h3>Wing: keys 1, 2, 3 (press to change)</h3>
+      <div class="slots"></div>
+    </div>
+    <div>
+      <h3>One gadget</h3>
+      <div class="gadgets"></div>
+      <h3>&nbsp;</h3>
+      <button class="go" type="button">Take off</button>
+    </div>
+  </div>
+</div></section>
+
+<section class="card" id="paused" hidden><div>
+  <h2>Holding</h2>
+  <div class="row">
+    <button class="go" id="resume" type="button">Carry on</button>
+    <button id="restart" type="button">Start again</button>
+    <button id="quit" type="button">War room</button>
+    <button id="tune" type="button">Look and feel</button>
+  </div>
+  <div id="pause-options"></div>
+  <p id="perf"></p>
+</div></section>
+
+<section class="card" id="over" hidden><div>
+  <div id="projector" title="Bomb camera"><canvas id="film" width="200" height="150"></canvas></div>
+  <h2 id="over-title"></h2>
+  <dl class="results" id="over-rows"></dl>
+  <p><span id="medal"></span><span id="why"></span></p>
+  <div id="postcard"><p></p><small></small></div>
+  <div class="row">
+    <button class="go" id="again" type="button">Fly it again</button>
+    <button id="plan" type="button">Back to the war room</button>
+  </div>
+</div></section>
+
+<noscript><p style="position:fixed;inset:20px">Mind the Trees needs JavaScript.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

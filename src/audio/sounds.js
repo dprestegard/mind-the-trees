@@ -1,0 +1,377 @@
+// Every one-off sound in the game, as a recipe that returns samples, and the
+// loudness each type is set to. Explosions are noise: a falling sine tone
+// sounds like a tom-tom.
+
+import {
+  add, buffer, fade, filter, hash, hold, level, noise, RATE, rng, seamless, tone,
+} from './dsp.js';
+
+// LUFS of the loudest moment, as each sound leaves for the mix.
+export const TARGETS = {
+  silo: -12, blast: -14, impact: -15, pop: -16, bell: -16, voice: -17, launch: -18,
+  foliage: -20, gun: -21, warning: -21, ground: -22, mechanism: -23, music: -24,
+  whoosh: -24, far: -24, engine: -25, animal: -27, interface: -27, rumble: -27,
+  air: -28, hush: -30,
+};
+
+const between = (r, a, b) => a + r() * (b - a);
+const slide = (from, to, seconds) => (t) => from * (to / from) ** Math.min(1, t / seconds);
+
+// A burst of filtered noise.
+function burst(r, seconds, type, f, q = 0.8, attack = 0.004, shape = 7) {
+  return fade(filter(noise(seconds, r), type, f, q), attack, shape);
+}
+
+function scatter(out, r, count, from, to, make) {
+  for (let i = 0; i < count; i++) add(out, make(i), 1, between(r, from, to));
+  return out;
+}
+
+// ---- explosions ----
+
+function flakBurst(r) {
+  const out = buffer(1.1);
+  add(out, burst(r, 0.12, 'highpass', between(r, 900, 1600), 0.7, 0.001, 8), 0.9);
+  add(out, burst(r, 0.9, 'lowpass', slide(between(r, 1500, 2300), 140, 0.7), 0.6, 0.003), 1);
+  add(out, burst(r, 0.5, 'lowpass', between(r, 90, 130), 0.7, 0.004), 2.2);
+  return scatter(out, r, 5, 0.05, 0.4, () => burst(r, between(r, 0.02, 0.05), 'bandpass', between(r, 1200, 3200), 3, 0.001));
+}
+
+function airburst(r) {
+  const out = buffer(2.4);
+  add(out, burst(r, 0.16, 'highpass', between(r, 700, 1200), 0.7, 0.001, 6), 1);
+  add(out, burst(r, 2.2, 'lowpass', slide(between(r, 1700, 2600), 80, 1.4), 0.6, 0.003, 6), 1.2);
+  add(out, burst(r, 1.4, 'lowpass', between(r, 70, 100), 0.8, 0.008, 5), 3.5);
+  // The second roll, a moment later.
+  add(out, burst(r, 1.5, 'lowpass', slide(between(r, 500, 800), 90, 1.2), 0.6, 0.12, 5), 0.6, between(r, 0.2, 0.4));
+  return scatter(out, r, 9, 0.08, 0.9, () => burst(r, between(r, 0.02, 0.07), 'bandpass', between(r, 800, 2600), 2.5, 0.001));
+}
+
+function groundBurst(r) {
+  const out = buffer(1.8);
+  add(out, burst(r, 1.2, 'lowpass', slide(between(r, 900, 1300), 90, 0.8), 0.6, 0.003), 1.1);
+  add(out, burst(r, 0.8, 'lowpass', between(r, 75, 110), 0.8, 0.004), 3);
+  // Earth coming down again.
+  add(out, burst(r, 1.2, 'bandpass', between(r, 900, 1500), 0.9, 0.25, 4), 0.18, 0.2);
+  return scatter(out, r, 28, 0.3, 1.5, () => burst(r, between(r, 0.01, 0.04), 'bandpass', between(r, 500, 2200), 3, 0.001))
+    .map((v) => v * 0.9);
+}
+
+function farBlast(r) {
+  const out = buffer(2.8);
+  const body = burst(r, 2.6, 'lowpass', slide(between(r, 380, 520), 70, 1.8), 0.6, between(r, 0.05, 0.12), 5);
+  add(out, body, 1.2);
+  add(out, body, 0.45, between(r, 0.22, 0.45));     // back off the hills
+  add(out, burst(r, 2.2, 'lowpass', between(r, 80, 120), 0.7, 0.2, 4), 2);
+  return out;
+}
+
+// The cork, the roar, the pause to think about it, and over it goes.
+function siloPop(r) {
+  const out = buffer(3.6);
+  add(out, cork(r), 1.1);
+  add(out, burst(r, 1.1, 'bandpass', slide(260, 1500, 0.8), 1.1, 0.08, 4), 0.8, 0.06);
+  add(out, burst(r, 2.2, 'lowpass', slide(900, 80, 1.6), 0.6, 0.02, 5), 1.2, 0.04);
+  add(out, burst(r, 1.6, 'lowpass', 90, 0.8, 0.05, 4), 2.6, 0.05);
+  // A creak while it wobbles.
+  add(out, fade(filter(tone('saw', 0.7, (t) => 62 + Math.sin(t * 34) * 7), 'bandpass', 700, 5), 0.1, 3), 0.5, 1.15);
+  add(out, groundBurst(r), 0.7, between(r, 2.38, 2.5));
+  return out;
+}
+
+// ---- things going wrong with the aeroplane ----
+
+function crunch(r, variant) {
+  const out = buffer(1.3);
+  const low = [1500, 1100, 1900, 850, 1300][variant % 5];
+  add(out, burst(r, 0.95, 'lowpass', slide(low, 110, 0.8), 0.5, 0.003), 1);
+  add(out, burst(r, 0.5, 'lowpass', 120, 0.8, 0.003), 2.4);
+  scatter(out, r, 5 + variant, 0, 0.32, () => burst(r, between(r, 0.02, 0.07), 'bandpass', between(r, 600, 2200), 4, 0.001));
+  const f = [310, 260, 380, 230, 290][variant % 5];
+  for (const [mult, gain] of [[1, 0.16], [2.76, 0.09], [5.4, 0.05]]) add(out, fade(tone('triangle', 0.42, f * mult), 0.002), gain, 0.03);
+  add(out, burst(r, 0.5, 'highpass', slide(3000, 2000, 0.5)), 0.12, 0.1);
+  return out;
+}
+
+function brush(r, hard) {
+  const out = buffer(0.55);
+  scatter(out, r, hard ? 16 : 7, 0, 0.3, () => fade(filter(noise(between(r, 0.015, 0.045), r), 'highpass', between(r, 1900, 3600)), 0.002), 1);
+  for (let i = 0; i < out.length; i++) out[i] *= 0.3;
+  add(out, burst(r, 0.34, 'bandpass', slide(between(r, 1500, 2000), 500, 0.34), 0.9, 0.03), hard ? 0.5 : 0.28);
+  if (hard) add(out, burst(r, 0.24, 'lowpass', slide(260, 90, 0.24)), 0.9);
+  return out;
+}
+
+function snag(r) {
+  const out = buffer(1.2);
+  add(out, fade(filter(tone('saw', 0.9, slide(68, 112, 0.9)), 'lowpass', 700), 0.08, 4), 0.4);
+  add(out, burst(r, 0.8, 'bandpass', slide(480, 900, 0.8), 6, 0.1, 4), 1.2);
+  add(out, brush(r, true), 1);
+  return out;
+}
+
+function shaken(r) {
+  const out = buffer(0.8);
+  add(out, burst(r, 0.45, 'bandpass', slide(500, 2400, 0.45), 1, 0.2, 4), 1);
+  add(out, brush(r, false), 0.8, 0.2);
+  return out;
+}
+
+function scrape(r) {
+  const out = buffer(0.6);
+  for (let i = 0; i < 4; i++) add(out, burst(r, 0.12, 'bandpass', between(r, 280, 700), 1.6, 0.01), between(r, 0.6, 1), i * 0.06);
+  add(out, burst(r, 0.4, 'lowpass', 160), 1.6);
+  return out;
+}
+
+function splash(r) {
+  const out = buffer(0.7);
+  add(out, burst(r, 0.55, 'highpass', slide(1400, 500, 0.55), 0.8, 0.03, 5), 0.6);
+  add(out, burst(r, 0.4, 'lowpass', slide(500, 150, 0.4)), 1);
+  return out;
+}
+
+function snap(r) {
+  const out = buffer(0.2);
+  add(out, burst(r, 0.05, 'bandpass', 1900, 5, 0.001), 1);
+  add(out, burst(r, 0.09, 'bandpass', 900, 4, 0.001), 0.8, 0.05);
+  return out;
+}
+
+const hay = (r) => burst(r, 0.6, 'highpass', slide(2400, 1200, 0.6), 0.8, 0.05, 4);
+
+function bail(r) {
+  const out = buffer(2.8);
+  for (let i = 0; i < 7; i++) add(out, burst(r, 0.22, 'lowpass', slide(800, 200, 0.22), 0.8, 0.02), 1, 0.05 + i * 0.35);
+  return out;
+}
+
+const whip = (r) => burst(r, between(r, 0.18, 0.28), 'bandpass', slide(between(r, 2400, 3400), between(r, 500, 900), 0.22), 1.4, 0.07, 5);
+
+// ---- the enemy ----
+
+function launch(r) {
+  const out = buffer(2.2);
+  add(out, burst(r, 2.1, 'bandpass', slide(between(r, 350, 500), between(r, 1900, 2600), 1.7), 1.2, 0.2, 3), 1);
+  add(out, burst(r, 2.1, 'lowpass', 420, 0.8, 0.05, 4), 0.9);
+  return out;
+}
+
+function flakFire(r) {
+  const out = buffer(0.5);
+  add(out, burst(r, 0.3, 'lowpass', slide(between(r, 380, 520), 120, 0.25), 0.7, 0.004), 1);
+  add(out, burst(r, 0.4, 'lowpass', 90, 0.8, 0.004), 2.5);
+  return out;
+}
+
+function lockTick() {
+  const out = buffer(0.09);
+  add(out, hold(tone('square', 0.08, 1180), 0.004, 0.01), 1);
+  return filter(out, 'lowpass', 2600);
+}
+
+function alarm() {
+  const out = buffer(0.22);
+  add(out, hold(tone('square', 0.1, 940), 0.004, 0.012), 1);
+  add(out, hold(tone('square', 0.1, 700), 0.004, 0.012), 1, 0.11);
+  return filter(out, 'lowpass', 2400);
+}
+
+function klaxon() {
+  const out = buffer(0.7);
+  const honk = filter(hold(tone('saw', 0.24, (t) => 370 + Math.min(1, t / 0.04) * 90), 0.01, 0.04), 'bandpass', 900, 1.1);
+  add(out, honk, 1);
+  add(out, honk, 1, 0.32);
+  return out;
+}
+
+// ---- yours ----
+
+function chaff(r) {
+  const out = buffer(0.8);
+  add(out, burst(r, 0.3, 'bandpass', 700, 1, 0.01), 0.8);
+  return scatter(out, r, 60, 0.02, 0.65, () => fade(filter(noise(between(r, 0.006, 0.015), r), 'highpass', between(r, 3000, 6000)), 0.001));
+}
+
+function balloon(r) {
+  const out = buffer(1.3);
+  add(out, burst(r, 1.2, 'bandpass', slide(300, 1500, 1.2), 1.6, 0.2, 2), 1);
+  add(out, hold(filter(tone('saw', 0.25, slide(420, 780, 0.25)), 'bandpass', 1400, 4), 0.02, 0.05), 0.3, 0.8);
+  return out;
+}
+
+function popBalloon(r) {
+  const out = buffer(0.6);
+  add(out, burst(r, 0.07, 'highpass', 500, 0.7, 0.0005), 1);
+  add(out, burst(r, 0.16, 'lowpass', 320, 0.8, 0.001), 2);
+  scatter(out, r, 8, 0.04, 0.35, () => burst(r, between(r, 0.02, 0.06), 'bandpass', between(r, 250, 700), 3, 0.002));
+  return out;
+}
+
+// A champagne cork, a yard across.
+function cork(r) {
+  const out = buffer(0.45);
+  add(out, burst(r, 0.3, 'bandpass', between(r, 430, 520), 11, 0.001, 6), 5);
+  add(out, burst(r, 0.035, 'highpass', 1800, 0.7, 0.0005), 0.7);
+  add(out, burst(r, 0.4, 'highpass', 4200, 0.7, 0.05, 4), 0.12, 0.03);
+  return out;
+}
+
+// A church bell is what a steel lid thinks it is.
+function bong() {
+  const out = buffer(2.6);
+  const partials = [[1, 1, 3.5], [2.02, 0.55, 5], [2.43, 0.4, 6], [3.01, 0.3, 7], [4.18, 0.2, 9], [5.4, 0.12, 12]];
+  for (const [mult, gain, shape] of partials) add(out, fade(tone('sine', 2.5, 172 * mult), 0.002, shape), gain);
+  add(out, burst(rng(9), 0.03, 'bandpass', 1400, 1, 0.001), 0.8);
+  return out;
+}
+
+function release(r) {
+  const out = buffer(0.8);
+  add(out, burst(r, 0.09, 'bandpass', 520, 3, 0.001), 1.4);
+  add(out, burst(r, 0.09, 'bandpass', 330, 3, 0.001), 1.2, 0.09);
+  add(out, burst(r, 0.55, 'bandpass', slide(500, 1100, 0.55), 1, 0.2, 3), 0.35, 0.2);
+  return out;
+}
+
+// ---- the country ----
+
+function birds(r) {
+  const out = buffer(1.1);
+  return scatter(out, r, 12, 0, 0.95, () => {
+    const f = between(r, 1900, 3200);
+    return fade(tone('sine', between(r, 0.04, 0.09), slide(f, f * between(r, 1.2, 1.6), 0.07)), 0.004);
+  });
+}
+
+// From Dacha.
+function moo(r) {
+  const f = between(r, 120, 170);
+  const curve = (t) => (t < 0.25 ? f * (0.85 + t * 1.2) : f * (1.15 - (t - 0.25) * 0.57));
+  const throat = (t) => (t < 0.3 ? 260 + t * 1730 : 780 - (t - 0.3) * 585);
+  return fade(filter(tone('saw', 1, curve), 'bandpass', throat, 3), 0.12, 4);
+}
+
+// ---- the desk ----
+
+function click() {
+  const out = buffer(0.12);
+  add(out, fade(tone('triangle', 0.05, 720), 0.002), 0.8);
+  add(out, fade(tone('triangle', 0.07, 1080), 0.002), 0.6, 0.04);
+  return out;
+}
+
+function deny() {
+  const out = buffer(0.25);
+  add(out, hold(filter(tone('square', 0.1, 190), 'lowpass', 900), 0.004, 0.02), 1);
+  add(out, hold(filter(tone('square', 0.12, 150), 'lowpass', 800), 0.004, 0.03), 1, 0.11);
+  return out;
+}
+
+// The bombsight saying "now": two rising pips.
+function cue() {
+  const out = buffer(0.3);
+  add(out, fade(tone('sine', 0.09, 880), 0.003), 0.9);
+  add(out, fade(tone('sine', 0.16, 1320), 0.003), 0.9, 0.1);
+  return out;
+}
+
+// The slide projector.
+function projector(r) {
+  const out = buffer(0.45);
+  add(out, burst(r, 0.05, 'bandpass', 1700, 3, 0.001), 1);
+  add(out, burst(r, 0.2, 'bandpass', 420, 2, 0.02), 0.7, 0.07);
+  add(out, burst(r, 0.05, 'bandpass', 2300, 3, 0.001), 0.8, 0.3);
+  return out;
+}
+
+// name: { type, channel, variants, priority, make(random, variant) }
+// A higher priority is dropped later when too much is going on.
+const sound = (type, channel, priority, variants, make) => ({ type, channel, priority, variants, make });
+
+export const SOUNDS = {
+  flakburst: sound('blast', 'explosions', 6, 5, flakBurst),
+  airburst: sound('blast', 'explosions', 7, 5, airburst),
+  groundburst: sound('blast', 'explosions', 5, 5, groundBurst),
+  silo: sound('silo', 'explosions', 9, 4, siloPop),
+  farblast: sound('far', 'explosions', 2, 5, farBlast),
+  crunch: sound('impact', 'explosions', 9, 5, crunch),
+  brush: sound('foliage', 'explosions', 3, 4, (r) => brush(r, false)),
+  thump: sound('foliage', 'explosions', 6, 4, (r) => brush(r, true)),
+  snag: sound('foliage', 'explosions', 8, 2, snag),
+  shaken: sound('foliage', 'explosions', 6, 2, shaken),
+  scrape: sound('ground', 'explosions', 6, 4, scrape),
+  splash: sound('ground', 'explosions', 6, 3, splash),
+  hay: sound('ground', 'explosions', 4, 3, hay),
+  snap: sound('ground', 'explosions', 5, 3, snap),
+  bail: sound('impact', 'explosions', 10, 1, bail),
+  whip: sound('whoosh', 'engines', 1, 6, whip),
+  launch: sound('launch', 'weapons', 8, 3, launch),
+  flakfire: sound('gun', 'weapons', 3, 5, flakFire),
+  lock: sound('warning', 'weapons', 8, 1, lockTick),
+  alarm: sound('warning', 'weapons', 9, 1, alarm),
+  warn: sound('warning', 'weapons', 8, 1, klaxon),
+  chaff: sound('mechanism', 'weapons', 7, 3, chaff),
+  balloon: sound('mechanism', 'weapons', 6, 1, balloon),
+  release: sound('mechanism', 'weapons', 8, 2, release),
+  pop: sound('pop', 'weapons', 7, 3, popBalloon),
+  bong: sound('bell', 'weapons', 9, 1, bong),
+  cue: sound('mechanism', 'interface', 8, 1, cue),
+  birds: sound('animal', 'engines', 1, 3, birds),
+  moo: sound('animal', 'engines', 1, 4, moo),
+  click: sound('interface', 'interface', 5, 1, click),
+  deny: sound('interface', 'interface', 5, 1, deny),
+  slide: sound('interface', 'interface', 5, 2, projector),
+};
+
+// The samples of one version of a sound, set to its type's loudness.
+export function render(name, variant = 0) {
+  const s = SOUNDS[name];
+  return level(s.make(rng(hash(name) + variant * 977), variant), TARGETS[s.type]);
+}
+
+// ---- the sounds that go round and round ----
+
+const FIRE = 50;   // blade-pass frequency the engine loops are made at
+
+// Four radials, no two alike.
+const CHARACTERS = [
+  { harmonics: [1, 0.8, 0.52, 0.4, 0.22, 0.16, 0.1, 0.07], lump: 0, growl: 0.16, breath: 1 },
+  { harmonics: [1, 0.7, 0.6, 0.3, 0.26, 0.12, 0.08, 0.05], lump: 0.34, growl: 0.14, breath: 1.2 },
+  { harmonics: [1, 0.75, 0.42, 0.44, 0.18, 0.2, 0.17, 0.13], lump: 0.06, growl: 0.24, breath: 0.9 },
+  { harmonics: [1, 1.0, 0.5, 0.28, 0.16, 0.1, 0.07, 0.04], lump: 0.16, growl: 0.12, breath: 1.35 },
+];
+
+function engineLoop(index) {
+  const c = CHARACTERS[index];
+  const lead = 0.2;
+  const seconds = 2;
+  const drone = buffer(lead + seconds);
+  c.harmonics.forEach((gain, i) => add(drone, tone('sine', lead + seconds, FIRE * (i + 1), (i * 0.37) % 1), gain * 0.3));
+  if (c.lump) add(drone, tone('sine', lead + seconds, FIRE / 2), c.lump * 0.3);
+  add(drone, tone('saw', lead + seconds, FIRE * 4 + 1), c.growl * 0.3);
+  // Exhaust noise, chopped at the blade rate.
+  const raw = filter(noise(seconds + lead + 0.12, rng(index + 31)), 'bandpass', 300, 0.9);
+  const hiss = seamless(raw.subarray(Math.round(lead * RATE)), 0.12);
+  const low = filter(drone, 'lowpass', 650, 0.6);
+  const start = Math.round(lead * RATE);
+  const out = buffer(seconds);
+  const chop = tone('sine', seconds, FIRE);
+  for (let i = 0; i < out.length; i++) out[i] = low[start + i] + (hiss[i] || 0) * c.breath * (0.45 + 0.4 * chop[i]);
+  return out;
+}
+
+const windLoop = () => seamless(filter(noise(3.3, rng(5)), 'bandpass', 560, 0.5).subarray(Math.round(0.18 * RATE)), 0.12);
+const rumbleLoop = () => seamless(filter(noise(3.3, rng(6)), 'lowpass', 150, 0.7).subarray(Math.round(0.18 * RATE)), 0.12);
+
+export const LOOPS = {
+  engine0: { type: 'engine', make: () => engineLoop(0) },
+  engine1: { type: 'engine', make: () => engineLoop(1) },
+  engine2: { type: 'engine', make: () => engineLoop(2) },
+  engine3: { type: 'engine', make: () => engineLoop(3) },
+  wind: { type: 'air', make: windLoop },
+  rumble: { type: 'rumble', make: rumbleLoop },
+};
+
+export const renderLoop = (name) => level(LOOPS[name].make(), TARGETS[LOOPS[name].type]);
+export const ENGINE_FIRE = FIRE;
