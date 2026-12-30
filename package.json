@@ -1,0 +1,9 @@
+{
+  "name": "mind-the-trees",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "test": "node tools/rules.mjs && node tools/fly.mjs && node tools/raid.mjs && node tools/chatter.mjs && node tools/loudness.mjs"
+  }
+}

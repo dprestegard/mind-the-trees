@@ -1,0 +1,343 @@
+// All the GLSL. Scene shaders write colour, and in alpha how strongly that
+// pixel should be dithered: hard in sky, haze and shadow, barely on aircraft.
+
+const COMMON = `
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+uniform mat4 uViewProj;
+uniform vec3 uCam, uSun, uPlane, uShadowX, uShadowY;
+uniform float uFogDist, uTime;
+
+const vec3 HORIZON = vec3(.91, .72, .62);
+const vec3 MIDSKY = vec3(.66, .68, .79);
+const vec3 ZENITH = vec3(.27, .40, .66);
+
+vec3 skyColor(vec3 d) {
+  float e = max(d.y, 0.);
+  vec3 c = mix(HORIZON, MIDSKY, smoothstep(0., .15, e));
+  c = mix(c, ZENITH, smoothstep(.10, .62, e));
+  float s = max(dot(d, uSun), 0.);
+  c += vec3(.22, .12, .02) * pow(s, 5.) * (1. - smoothstep(0., .5, e));
+  return c;
+}
+vec3 haze(vec3 world, vec3 color, out float fog) {
+  vec3 v = world - uCam;
+  fog = 1. - exp(-pow(length(v) / uFogDist, 1.7));
+  return mix(color, skyColor(normalize(vec3(v.x, .02 * length(v), v.z))), fog);
+}
+vec3 lightAt(vec3 n) {
+  return mix(vec3(.40, .34, .32), vec3(.55, .60, .74), n.y * .5 + .5) + vec3(.82, .66, .46) * max(dot(n, uSun), 0.);
+}
+`;
+
+const BAYER = `
+const float BAYER[16] = float[16](.03125, .53125, .15625, .65625, .78125, .28125, .90625, .40625,
+  .21875, .71875, .09375, .59375, .96875, .46875, .84375, .34375);
+float bayer(vec2 p) { ivec2 q = ivec2(p) & 3; return BAYER[q.y * 4 + q.x]; }
+`;
+
+const SHADOW = `
+uniform sampler2D uShadowMap;
+float shadowAt(vec3 world) {
+  vec3 q = world - uPlane;
+  if (dot(q, uSun) > -1.) return 0.;
+  vec2 uv = vec2(dot(q, uShadowX), dot(q, uShadowY)) / 56. + .5;
+  if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return 0.;
+  return step(.5, texture(uShadowMap, uv).r);
+}
+const vec3 SHADE = vec3(.47, .45, .58);
+`;
+
+const NOISE = `
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * .1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { return vnoise(p) * .55 + vnoise(p * 2.7) * .3 + vnoise(p * 7.1) * .15; }
+`;
+
+export const terrainVS = `${COMMON}
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in float aHill;
+out vec3 vWorld, vLight;
+out float vHill, vSteep;
+void main() {
+  vWorld = aPos;
+  vLight = lightAt(aNormal);
+  vHill = aHill;
+  vSteep = aNormal.y;
+  gl_Position = uViewProj * vec4(aPos, 1.);
+}`;
+
+export const terrainFS = `${COMMON}${SHADOW}${NOISE}
+uniform sampler2DArray uGround;
+uniform sampler2D uLines;        // row 0 river x, row 1 road x, every 8 m
+uniform float uLineZ0;
+uniform vec3 uLakes[4];          // x, z, radius
+in vec3 vWorld, vLight;
+in float vHill, vSteep;
+out vec4 outColor;
+
+float lineX(int row, float z) {
+  float t = (z - uLineZ0) / 8.;
+  int i = int(floor(t));
+  return mix(texelFetch(uLines, ivec2(i, row), 0).r, texelFetch(uLines, ivec2(i + 1, row), 0).r, fract(t));
+}
+
+void main() {
+  vec2 p = vWorld.xz;
+  // A patchwork of fields with crooked edges.
+  vec2 w = p + vec2(38. * sin(p.y / 173.) + 7. * sin(p.y / 31.), 34. * sin(p.x / 139.) + 6. * sin(p.x / 37.));
+  vec2 size = vec2(126., 164.);
+  vec2 cell = floor(w / size);
+  vec2 f = fract(w / size) * size;
+  float edge = min(min(f.x, size.x - f.x), min(f.y, size.y - f.y));
+  float kind = hash(cell);
+  vec3 col; float layer;
+  if (kind < .20)      { col = vec3(.44, .54, .25); layer = 0.; }   // meadow
+  else if (kind < .39) { col = vec3(.86, .68, .30); layer = 1.; }   // wheat
+  else if (kind < .52) { col = vec3(.50, .34, .23); layer = 2.; }   // ploughed
+  else if (kind < .69) { col = vec3(.36, .49, .20); layer = 3.; }   // beet
+  else if (kind < .85) { col = vec3(.74, .60, .34); layer = 4.; }   // stubble
+  else                 { col = vec3(.54, .50, .22); layer = 0.; }   // rough grazing
+  bool turned = hash(cell + 7.3) > .5;
+  vec2 uv = (turned ? p.yx : p) / 8.;
+  vec2 gx = dFdx(p) / 8., gy = dFdy(p) / 8.;
+  if (turned) { gx = gx.yx; gy = gy.yx; }
+  if (edge < 2.4) { col = vec3(.27, .35, .17); layer = 0.; }        // hedge bank
+
+  if (vHill + (vnoise(p / 9.) - .5) * 10. + (vnoise(p / 2.5) - .5) * 4. > 8.) { col = vec3(.27, .36, .19); layer = 5.; }
+  if (vSteep < .80 && vnoise(p / 23.) > (vSteep - .62) * 4.) { col = vec3(.58, .48, .40); layer = 6.; }
+
+  float road = abs(p.x - lineX(1, p.y));
+  if (road < 7.) { col = vec3(.40, .48, .23); layer = 0.; }
+  if (road < 4.) { col = vec3(.80, .64, .46); layer = 8.; }
+
+  float shore = abs(p.x - lineX(0, p.y)) - 17.;
+  for (int i = 0; i < 4; i++) if (uLakes[i].z > 0.) shore = min(shore, length(p - uLakes[i].xy) - uLakes[i].z);
+  bool water = shore < 0.;
+  if (shore >= 0. && shore < 4.5) { col = vec3(.80, .69, .47); layer = 8.; }
+  if (water) {
+    layer = 7.;
+    uv = p / 26. + vec2(uTime * .021, uTime * .013);
+    gx = dFdx(p) / 26.; gy = dFdy(p) / 26.;
+  }
+
+  vec3 t = textureGrad(uGround, vec3(uv, layer), gx, gy).rgb;
+  vec3 c = col * t * (.90 + .24 * vnoise(p / 47.)) * 1.10 * vLight;
+  if (water) {
+    vec3 view = normalize(vWorld - uCam);
+    vec3 mirrored = skyColor(normalize(vec3(view.x, -view.y, view.z)));
+    float glance = pow(1. - clamp(-view.y, 0., 1.), 3.);
+    c = mix(vec3(.12, .23, .30), mirrored, .28 + .55 * glance) * (.45 + .75 * t);
+  }
+  float sh = shadowAt(vWorld);
+  c *= mix(vec3(1.), SHADE, sh);
+  float fog;
+  c = haze(vWorld, c, fog);
+  outColor = vec4(c, max(sh, .28 + .72 * fog));
+}`;
+
+export const skyVS = `
+precision highp float;
+uniform vec3 uRight, uUp, uFwd;
+uniform vec2 uTan;
+out vec3 vRay;
+void main() {
+  vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1., float((gl_VertexID & 2) << 1) - 1.);
+  vRay = uFwd + uRight * p.x * uTan.x + uUp * p.y * uTan.y;
+  gl_Position = vec4(p, .9999, 1.);
+}`;
+
+export const skyFS = `${COMMON}${NOISE}
+in vec3 vRay;
+out vec4 outColor;
+void main() {
+  vec3 d = normalize(vRay);
+  vec3 c = skyColor(d);
+  float s = max(dot(d, uSun), 0.);
+  c += vec3(.26, .17, .06) * pow(s, 90.);
+  if (s > .99935) c = vec3(1., .94, .78);
+  if (d.y > .015) {
+    float t = (1100. - uCam.y) / d.y;
+    vec2 p = (uCam.xz + d.xz * t) / 1100.;
+    float n = fbm(p * vec2(1., 1.7) + uTime * .004);
+    float k = smoothstep(.54, .74, n) * exp(-t / 16000.);
+    c = mix(c, mix(vec3(1., .84, .70), vec3(.72, .64, .74), smoothstep(.64, .86, n)), k);
+  }
+  // Mountains a long way off.
+  float az = atan(d.x, d.z);
+  float ridge = .006 + .075 * pow(fbm(vec2(az * 4.3, 1.7)), 2.) + .012 * fbm(vec2(az * 21., 4.));
+  if (d.y < ridge) c = mix(c, vec3(.56, .50, .66), .7 * smoothstep(-.012, .03, d.y));
+  outColor = vec4(c, 1.);
+}`;
+
+const MODEL_ATTRIBUTES = `
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+layout(location = 3) in vec2 aUV;
+layout(location = 4) in float aLayer;
+out vec3 vWorld, vLight, vUV, vSpec;
+`;
+
+export const modelVS = `${COMMON}${MODEL_ATTRIBUTES}
+uniform mat4 uModel;
+uniform float uFlex, uShine;
+void main() {
+  vec3 p = aPos;
+  float s = p.x / 21.5;
+  p.y += uFlex * s * s;
+  vec4 w = uModel * vec4(p, 1.);
+  vec3 n = normalize(mat3(uModel) * aNormal);
+  vec3 half_ = normalize(uSun + normalize(uCam - w.xyz));
+  vWorld = w.xyz;
+  vLight = lightAt(n) * aColor;
+  vSpec = vec3(1., .9, .74) * pow(max(dot(n, half_), 0.), 22.) * uShine;
+  vUV = vec3(aUV, aLayer);
+  gl_Position = uViewProj * w;
+}`;
+
+export const treeVS = `${COMMON}${MODEL_ATTRIBUTES}
+layout(location = 5) in vec3 iPos;
+layout(location = 6) in vec4 iShape;   // radius, height, yaw, tint
+void main() {
+  float c = cos(iShape.z), s = sin(iShape.z);
+  mat2 turn = mat2(c, -s, s, c);
+  vec3 p = aPos * vec3(iShape.x, iShape.y, iShape.x);
+  vec3 n = aNormal / vec3(max(iShape.x, .01), max(iShape.y, .01), max(iShape.x, .01));
+  p.xz = turn * p.xz;
+  n.xz = turn * n.xz;
+  float lift = aPos.y * aPos.y;
+  p.x += sin(uTime * 1.3 + iPos.x * .11 + iPos.z * .07) * lift * .22;
+  // A bomber going past shoves the treetops about.
+  vec3 away = iPos + vec3(0., iShape.y, 0.) - uPlane;
+  float near = (1. - smoothstep(10., 38., length(away))) * step(.1, iShape.y);
+  p.xz += (normalize(away.xz + .001) * 1.9 + vec2(sin(uTime * 23. + iPos.z), cos(uTime * 19. + iPos.x)) * .7) * near * lift;
+  vec3 w = iPos + p;
+  vWorld = w;
+  vLight = lightAt(normalize(n)) * aColor * mix(vec3(.80, .92, .86), vec3(1.22, 1.10, .84), iShape.w);
+  vSpec = vec3(0.);
+  vUV = vec3(aUV, aLayer);
+  gl_Position = uViewProj * vec4(w, 1.);
+}`;
+
+export const modelFS = `${COMMON}${SHADOW}${BAYER}
+uniform sampler2DArray uSkins;
+uniform float uAlpha, uWeight, uShadowed, uGlow;
+in vec3 vWorld, vLight, vUV, vSpec;
+out vec4 outColor;
+void main() {
+  vec4 t = texture(uSkins, vUV);
+  vec3 c = t.rgb * mix(vLight, vec3(1.), uGlow) + vSpec * t.rgb;
+  float sh = uShadowed > 0. ? shadowAt(vWorld) : 0.;
+  c *= mix(vec3(1.), SHADE, sh);
+  float fog;
+  c = haze(vWorld, c, fog);
+  // See-through things are blended, and the renderer keeps the dither weight
+  // of whatever is behind them.
+  outColor = vec4(c, uAlpha < 1. ? uAlpha : max(sh, mix(uWeight, 1., fog)));
+}`;
+
+export const particleVS = `${COMMON}
+layout(location = 0) in vec3 aCenter;
+layout(location = 1) in vec2 aCorner;
+layout(location = 2) in vec4 aParams;  // size, alpha, shape, phase
+layout(location = 3) in vec3 aColor;
+uniform vec3 uRight, uUp;
+out vec3 vWorld, vColor;
+out vec2 vCorner;
+out vec4 vParams;
+void main() {
+  vec3 w = aCenter + (uRight * aCorner.x + uUp * aCorner.y) * aParams.x;
+  vWorld = w;
+  vColor = aColor;
+  vCorner = aCorner;
+  vParams = aParams;
+  gl_Position = uViewProj * vec4(w, 1.);
+}`;
+
+export const particleFS = `${COMMON}${BAYER}
+in vec3 vWorld, vColor;
+in vec2 vCorner;
+in vec4 vParams;
+out vec4 outColor;
+void main() {
+  int shape = int(vParams.z + .5);
+  float alpha = vParams.y;
+  vec2 q = vCorner;
+  if (shape == 0) {                       // puff
+    float d = dot(q, q);
+    if (d > 1.) discard;
+    alpha *= 1.2 - d;
+  } else if (shape == 1) {                // leaf
+    float a = vParams.w;
+    q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+    if (abs(q.x) + abs(q.y) * 1.9 > 1.) discard;
+  } else if (shape == 2) {                // bird
+    float y = q.y - abs(q.x) * sin(vParams.w) * .75;
+    if (abs(y) > .26 - abs(q.x) * .17) discard;
+  } else if (shape == 4) {                // a note of music
+    vec2 head = (q - vec2(-.25, -.55)) / vec2(.45, .32);
+    bool stem = q.x > .08 && q.x < .26 && q.y > -.55 && q.y < .85;
+    bool flag = q.x >= .26 && q.x < .75 && q.y < .85 - (q.x - .26) * .9 && q.y > .5 - (q.x - .26) * .9;
+    if (dot(head, head) > 1. && !stem && !flag) discard;
+  }                                       // 3: square chip
+  if (alpha < bayer(gl_FragCoord.xy)) discard;
+  float fog;
+  vec3 c = haze(vWorld, vColor, fog);
+  outColor = vec4(c, 1.);
+}`;
+
+export const shadowVS = `
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel;
+uniform vec3 uPlane, uShadowX, uShadowY;
+uniform float uFlex;
+void main() {
+  vec3 p = aPos;
+  float s = p.x / 21.5;
+  p.y += uFlex * s * s;
+  vec3 q = (uModel * vec4(p, 1.)).xyz - uPlane;
+  gl_Position = vec4(dot(q, uShadowX) / 28., dot(q, uShadowY) / 28., 0., 1.);
+}`;
+
+export const shadowFS = `
+precision mediump float;
+out vec4 outColor;
+void main() { outColor = vec4(1.); }`;
+
+export const postVS = `
+precision highp float;
+out vec2 vUV;
+void main() {
+  vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1., float((gl_VertexID & 2) << 1) - 1.);
+  vUV = p * .5 + .5;
+  gl_Position = vec4(p, 0., 1.);
+}`;
+
+// Fewer colours, ordered dithering, hard pixels.
+export const postFS = `
+precision highp float;
+${BAYER}
+uniform sampler2D uScene;
+uniform float uShades, uDither;
+in vec2 vUV;
+out vec4 outColor;
+void main() {
+  ivec2 size = textureSize(uScene, 0);
+  ivec2 p = min(ivec2(vUV * vec2(size)), size - 1);
+  vec4 c = texelFetch(uScene, p, 0);
+  float levels = uShades - 1.;
+  float nudge = (bayer(vec2(p)) - .5) * clamp(c.a * uDither, 0., 2.);
+  outColor = vec4(floor(clamp(c.rgb, 0., 1.) * levels + .5 + nudge) / levels, 1.);
+}`;
