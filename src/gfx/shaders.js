@@ -215,7 +215,12 @@ void main() {
 export const treeVS = `${COMMON}${MODEL_ATTRIBUTES}
 layout(location = 5) in vec3 iPos;
 layout(location = 6) in vec4 iShape;   // radius, height, yaw, tint
+uniform vec4 uFade;   // this level of detail comes in from x to y metres off, goes out from z to w
+flat out vec2 vFade;  // how far this tree has come in, and gone out
 void main() {
+  vFade = clamp((length(iPos.xz - uCam.xz) - uFade.xz) / (uFade.yw - uFade.xz), 0., 1.);
+  // Not this level's tree at this range: off the screen altogether.
+  if (vFade.x <= 0. || vFade.y >= 1.) { gl_Position = vec4(0., 0., 2., 1.); return; }
   float c = cos(iShape.z), s = sin(iShape.z);
   mat2 turn = mat2(c, -s, s, c);
   vec3 p = aPos * vec3(iShape.x, iShape.y, iShape.x);
@@ -236,13 +241,15 @@ void main() {
   gl_Position = uViewProj * vec4(w, 1.);
 }`;
 
-export const modelFS = `${COMMON}${SHADOW}${BAYER}
+const solidFS = (inputs, cut) => `${COMMON}${SHADOW}${BAYER}
 uniform sampler2DArray uSkins;
 uniform float uAlpha, uWeight, uShadowed, uGlow;
 in vec3 vWorld, vLight, vUV, vSpec;
+${inputs}
 out vec4 outColor;
 void main() {
   vec4 t = texture(uSkins, vUV);
+  ${cut}
   vec3 c = t.rgb * mix(vLight, vec3(1.), uGlow) + vSpec * t.rgb;
   float sh = uShadowed > 0. ? shadowAt(vWorld) : 0.;
   c *= mix(vec3(1.), SHADE, sh);
@@ -252,6 +259,14 @@ void main() {
   // of whatever is behind them.
   outColor = vec4(c, uAlpha < 1. ? uAlpha : max(sh, mix(uWeight, 1., fog)));
 }`;
+
+export const modelFS = solidFS('', '');
+
+// A tree changing its level of detail is drawn twice, and the two share out the
+// pixels between them: one takes those below its place in the Bayer square, the
+// other the rest. No blending, so the dither weight in alpha stays as it was.
+export const treeFS = solidFS('flat in vec2 vFade;', `float share = bayer(gl_FragCoord.xy);
+  if (share >= vFade.x || share < vFade.y) discard;`);
 
 export const particleVS = `${COMMON}
 layout(location = 0) in vec3 aCenter;
