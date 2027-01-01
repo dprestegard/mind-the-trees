@@ -2,7 +2,6 @@
 // trees, parachutes, and the souvenirs stuck on the aircraft.
 
 import { toWorld } from '../sim/basis.js';
-import { ENGINE_X, PROP_Y } from './models/b50.js';
 
 const MAX = 4000;
 const rnd = Math.random;
@@ -20,7 +19,7 @@ const TINSEL = [[0.92, 0.95, 1], [0.72, 0.78, 0.86], [1, 0.95, 0.7]];
 const GREENS = [[0.36, 0.52, 0.24], [0.48, 0.64, 0.27], [0.26, 0.42, 0.26], [0.62, 0.66, 0.28]];
 const WOODS = [[0.62, 0.45, 0.28], [0.80, 0.66, 0.42], [0.38, 0.28, 0.20]];
 
-export function createEffects(world) {
+export function createEffects(world, craft) {
   const particles = [];
   const falling = [];     // trees on their way down
   const stumps = [];
@@ -34,6 +33,8 @@ export function createEffects(world) {
   let toDrop = 0;
   let trailWait = 0;
   let noteWait = 0;
+  let jetWait = 0;
+  let shotWait = 0;
   const bursts = [];      // parachutes owed by friends
 
   function add(p) {
@@ -71,7 +72,7 @@ export function createEffects(world) {
     const [wx, wz] = wake(state, 0.6);
     burst(20, at, () => ({
       vx: wx + spread(13), vy: spread(10) + 3, vz: wz + spread(13), life: 0.25 + rnd() * 0.45,
-      size: 1.3 + rnd() * 1.6, grow: 6, color: pick([[1, 0.92, 0.56], [1, 0.62, 0.2], [0.9, 0.34, 0.16]]), drag: 2,
+      size: 1.3 + rnd() * 1.6, grow: 6, color: pick(FLAME), glow: true, drag: 2,
     }));
     burst(10, at, () => ({
       vx: wx * 0.5 + spread(7), vy: rnd() * 6, vz: wz * 0.5 + spread(7), life: 1 + rnd(), size: 1.6, grow: 4,
@@ -89,7 +90,7 @@ export function createEffects(world) {
   function boom(at, size, smoke = [0.3, 0.27, 0.3]) {
     burst(Math.round(10 * size), at, () => ({
       vx: spread(16 * size), vy: spread(14 * size), vz: spread(16 * size), life: 0.2 + rnd() * 0.4,
-      size: (2 + rnd() * 2.5) * size, grow: 9 * size, color: pick(FLAME), drag: 3,
+      size: (2 + rnd() * 2.5) * size, grow: 9 * size, color: pick(FLAME), glow: true, drag: 3,
     }));
     burst(Math.round(12 * size), at, () => ({
       vx: spread(9 * size), vy: spread(8 * size) + 2, vz: spread(9 * size), life: 1.6 + rnd() * 1.6,
@@ -110,17 +111,17 @@ export function createEffects(world) {
         break;
       case 'airburst':
         boom(at, 2.6, [0.2, 0.18, 0.2]);
-        burst(40, at, () => ({ vx: spread(50), vy: spread(40), vz: spread(50), life: 0.8 + rnd(), size: 0.4 + rnd() * 0.5, shape: CHIP, color: pick([...FLAME, [0.2, 0.2, 0.22]]), fall: 16, drag: 1.2 }));
+        burst(40, at, () => ({ vx: spread(50), vy: spread(40), vz: spread(50), life: 0.8 + rnd(), size: 0.4 + rnd() * 0.5, shape: CHIP, color: pick(FLAME), glow: true, fall: 16, drag: 1.2 }));
         break;
       case 'groundburst':
         boom(at, 2);
         burst(30, at, () => ({ vx: spread(26), vy: 8 + rnd() * 30, vz: spread(26), life: 1 + rnd(), size: 0.5 + rnd(), shape: CHIP, color: pick([[0.45, 0.32, 0.2], [0.34, 0.42, 0.2]]), fall: 22 }));
         break;
       case 'flakfire':
-        burst(3, [e.x + spread(2), e.y + 5, e.z + spread(2)], () => ({ vx: spread(3), vy: 8, vz: spread(3), life: 0.12 + rnd() * 0.1, size: 2.2, grow: 8, color: pick(FLAME) }));
+        burst(3, [e.x + spread(2), e.y + 5, e.z + spread(2)], () => ({ vx: spread(3), vy: 8, vz: spread(3), life: 0.12 + rnd() * 0.1, size: 2.2, grow: 8, color: pick(FLAME), glow: true }));
         break;
       case 'flakburst':
-        burst(3, at, () => ({ vx: spread(3), vy: spread(3), vz: spread(3), life: 0.14, size: 3.6, grow: 14, color: pick(FLAME) }));
+        burst(3, at, () => ({ vx: spread(3), vy: spread(3), vz: spread(3), life: 0.14, size: 3.6, grow: 14, color: pick(FLAME), glow: true }));
         burst(9, at, () => ({
           vx: spread(8), vy: spread(7), vz: spread(8), life: 1.8 + rnd() * 1.4, size: 1.6 + rnd() * 2, grow: 2.2,
           alpha: 0.85, color: [0.14, 0.12, 0.16], drag: 2.4,
@@ -160,7 +161,8 @@ export function createEffects(world) {
       if (e.hard && souvenirs.length < 36) {
         for (let i = 0; i < 2; i++) {
           const x = e.local + spread(2.2);
-          souvenirs.push({ x, y: 0.05 + Math.abs(x) * 0.065 + spread(0.2), z: 4.2 - Math.abs(x) * 0.14, size: 0.35 + rnd() * 0.45 });
+          const [y, z] = craft.leaf(x);
+          souvenirs.push({ x, y: y + spread(0.2), z, size: 0.35 + rnd() * 0.45 });
         }
       }
     } else if (e.type === 'snag') {
@@ -174,7 +176,7 @@ export function createEffects(world) {
       chips(where, state, 16, WOODS);
       wedged = null;
     } else if (e.type === 'hit') {
-      fire(toWorld(b, pos, [ENGINE_X[e.engine], PROP_Y(ENGINE_X[e.engine]), 4]), state);
+      fire(toWorld(b, pos, craft.ports[e.engine]), state);
       chips(at, state, 34, WOODS, 14);
       leaves(at, state, 30);
     } else if (e.type === 'fell') {
@@ -188,7 +190,7 @@ export function createEffects(world) {
         burst(16, at, () => ({ vx: spread(8), vy: 5 + rnd() * 10, vz: spread(8), life: 0.8, size: 1, grow: 2, color: [0.93, 0.95, 0.96], fall: 16 }));
       } else chips(at, state, 14, [[0.5, 0.36, 0.22], [0.4, 0.5, 0.22], [0.7, 0.56, 0.36]]);
     } else if (e.type === 'bail') {
-      toDrop = 7;
+      toDrop = craft.crew;
       chuteWait = 0.3;
     } else if (e.type === 'down') {
       fire(at, state);
@@ -200,11 +202,53 @@ export function createEffects(world) {
   function raidAir(dt, raid) {
     trailWait -= dt;
     noteWait -= dt;
+    jetWait -= dt;
+    shotWait -= dt;
+
+    // Their guns: a stream of bright beads, mostly toward you.
+    const mig = raid.defences.state.mig;
+    if (mig?.phase === 'firing' && mig.t < 1 && shotWait <= 0) {
+      shotWait = 0.05;
+      const f = raid.state.flight;
+      const to = [f.x - mig.x, f.y - mig.y, f.z - mig.z];
+      const far = Math.hypot(...to) || 1;
+      for (const side of [-1, 1]) {
+        const x = mig.x + side * 1.6 * Math.cos(mig.yaw);
+        const z = mig.z - side * 1.6 * Math.sin(mig.yaw);
+        add({
+          x, y: mig.y - 0.5, z, life: 0.45, size: 0.55, shape: CHIP, color: [1, 0.86, 0.4], glow: true,
+          vx: (to[0] / far) * 340 + Math.sin(f.yaw) * f.v + spread(14),
+          vy: (to[1] / far) * 340 + spread(12),
+          vz: (to[2] / far) * 340 + Math.cos(f.yaw) * f.v + spread(14),
+        });
+      }
+    }
+
+    if (jetWait <= 0) {
+      jetWait = 0.04;
+      // Friend and foe both smoke.
+      const jets = raid.wing.state.slots.filter((w) => w.role === 'fighter' && !w.lost && w.y > -50);
+      for (const j of mig ? [...jets, mig] : jets) {
+        add({
+          x: j.x - Math.sin(j.yaw) * 7, y: j.y, z: j.z - Math.cos(j.yaw) * 7,
+          vx: spread(1), vy: spread(1), vz: spread(1), life: 0.9, size: 0.8, grow: 2.4, alpha: 0.4, color: [0.5, 0.48, 0.52],
+        });
+      }
+      // The duster does what it can.
+      for (const w of raid.wing.state.slots) {
+        if (w.role !== 'duster' || w.mode !== 'active' || w.lost) continue;
+        burst(2, [w.x + spread(6), w.y - 1.5, w.z - 3], () => ({
+          vx: spread(5), vy: spread(2) - 1, vz: spread(5), life: 2 + rnd(), size: 1.4, grow: 4.5, alpha: 0.5,
+          color: pick([[0.86, 0.9, 0.5], [0.94, 0.9, 0.62]]), drag: 1.2,
+        }));
+      }
+    }
+
     if (trailWait <= 0) {
       trailWait = 0.028;
       for (const m of raid.defences.state.missiles) {
         const tail = [m.x - m.dir[0] * 9, m.y - m.dir[1] * 9, m.z - m.dir[2] * 9];
-        add({ x: tail[0], y: tail[1], z: tail[2], life: 0.14, size: 2.4, color: pick(FLAME) });
+        add({ x: tail[0], y: tail[1], z: tail[2], life: 0.14, size: 2.4, color: pick(FLAME), glow: true });
         add({
           x: tail[0] - m.dir[0] * m.speed * 0.014, y: tail[1] - m.dir[1] * m.speed * 0.014, z: tail[2] - m.dir[2] * m.speed * 0.014,
           vx: spread(2), vy: spread(2), vz: spread(2), life: 2.6, size: 1.5, grow: 2.6, alpha: 0.75, color: [0.95, 0.93, 0.9],
@@ -243,11 +287,20 @@ export function createEffects(world) {
     if (flying && smokeWait <= 0) {
       smokeWait = 0.022;
       state.engines.forEach((alive, i) => {
-        if (alive) return;
-        const at = toWorld(b, pos, [ENGINE_X[i], PROP_Y(ENGINE_X[i]) + 0.3, -1]);
+        const [px, py, pz] = craft.ports[i];
+        if (alive) {
+          // Jets leave a little soot even when all is well.
+          if (craft.jet && flying && rnd() < 0.3) {
+            const out = toWorld(b, pos, [px, py, pz - 1]);
+            const [jx, jz] = wake(state, 0.2);
+            add({ x: out[0], y: out[1], z: out[2], vx: jx, vz: jz, life: 0.5, size: 0.5, grow: 2.6, alpha: 0.2, color: [0.36, 0.33, 0.34] });
+          }
+          return;
+        }
+        const at = toWorld(b, pos, [px, py + 0.3, craft.jet ? pz - 1 : -1]);
         const [wx, wz] = wake(state, 0.12);
         add({ x: at[0], y: at[1], z: at[2], vx: wx + spread(1.5), vy: 1 + spread(1), vz: wz + spread(1.5), life: 1.5, size: 0.9, grow: 3.4, alpha: 0.62, color: [0.28, 0.25, 0.28] });
-        if (rnd() < 0.2) add({ x: at[0], y: at[1], z: at[2], vx: wx * 5, vz: wz * 5, life: 0.18, size: 0.8, color: [1, 0.6, 0.2] });
+        if (rnd() < 0.2) add({ x: at[0], y: at[1], z: at[2], vx: wx * 5, vz: wz * 5, life: 0.18, size: 0.8, color: [1, 0.6, 0.2], glow: true });
       });
     }
 
@@ -258,7 +311,7 @@ export function createEffects(world) {
       const water = world.terrain.waterAt(state.x, state.z);
       if (water || state.agl < 14) {
         const strength = 1 - state.agl / 18;
-        for (const ex of [-11.6, -5.7, 5.7, 11.6]) {
+        for (const ex of craft.engines) {
           if (rnd() > strength + 0.15) continue;
           const at = toWorld(b, pos, [ex + spread(1), 0, -7]);
           const ground = world.terrain.groundAt(at[0], at[2]);
@@ -290,7 +343,7 @@ export function createEffects(world) {
       c.y = Math.max(world.terrain.groundAt(c.x, c.z) + 2.6, c.y - 6 * dt);
     }
 
-    // Birds in the woods do not care for four Wasp Majors.
+    // Birds in the woods do not care for the noise.
     if (flying) {
       for (const flock of world.flocks) {
         if (flock.flown || Math.abs(flock.z - state.z - 90) > 110 || Math.abs(flock.x - state.x) > 120 || state.y - flock.y > 60) continue;
@@ -349,11 +402,16 @@ export function createEffects(world) {
     return heard;
   }
 
+  // A bomb taking a hop across the grass.
+  function skip(x, y, z) {
+    burst(14, [x, y + 0.5, z], () => ({ vx: spread(14), vy: 3 + rnd() * 9, vz: spread(14), life: 0.6 + rnd() * 0.6, size: 0.6 + rnd() * 0.7, shape: CHIP, color: pick([[0.45, 0.32, 0.2], [0.34, 0.42, 0.2]]), fall: 18 }));
+  }
+
   // What a bomb did to a silo, seen from above.
   function silo(kind, x, y, z) {
     if (kind === 'hit') {
       boom([x, y + 3, z], 1.6);
-      burst(30, [x, y + 3, z], () => ({ vx: spread(40), vy: 10 + rnd() * 30, vz: spread(40), life: 1.2 + rnd(), size: 0.35 + rnd() * 0.5, shape: CHIP, color: pick([[0.6, 0.58, 0.52], ...FLAME]), fall: 20 }));
+      burst(30, [x, y + 3, z], () => ({ vx: spread(40), vy: 10 + rnd() * 30, vz: spread(40), life: 1.2 + rnd(), size: 0.35 + rnd() * 0.5, shape: CHIP, color: pick(FLAME), glow: true, fall: 20 }));
     } else if (kind === 'bong') {
       burst(40, [x, y + 4, z], () => ({ vx: spread(34), vy: rnd() * 16, vz: spread(34), life: 0.5 + rnd() * 0.5, size: 0.5, shape: CHIP, color: pick(FLAME), fall: 18 }));
     } else if (kind === 'miss') {
@@ -363,7 +421,7 @@ export function createEffects(world) {
   }
 
   return {
-    handle, update, silo, particles, falling, stumps, chutes, souvenirs, cows,
+    handle, update, silo, skip, particles, falling, stumps, chutes, souvenirs, cows,
     get wedged() {
       return wedged;
     },

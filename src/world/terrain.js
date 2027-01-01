@@ -3,7 +3,7 @@
 // only a line across it, and may be changed without rebuilding anything.
 
 import { clamp, mix, noise, rng, smooth, spline } from './noise.js';
-import { routePoints, tidyRoute } from './raid2.js';
+import { routePoints, tidyRoute } from './route.js';
 
 export const CELL = 16;
 export const RIVER_HALF = 17;
@@ -25,7 +25,7 @@ const cellKey = (i, j) => i * 10007 + j;
 // Little wooded humps all over the fields: go round, or hop over and be seen.
 function makeKnolls(map, riverX) {
   const R = rng(map.seed + 40);
-  const sites = [...map.radars, ...map.sams, ...map.flak, ...map.silos];
+  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos];
   const knolls = new Map();
   for (let i = Math.floor(map.west / KNOLL); i <= Math.ceil(map.east / KNOLL); i++) {
     for (let j = 0; j <= Math.ceil((map.finish + 1500) / KNOLL); j++) {

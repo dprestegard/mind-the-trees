@@ -274,5 +274,6 @@ export function makeB50() {
     mesh: surface([[1.5, -15.9], [4.4, -15.95], [7.4, -15.5]].map(([y, back]) => [[0, y, -14.35], [0, y, back], 0.18]), 'x', RED, SKIN.tail),
   };
 
-  return { body, glass, ailerons, elevators, rudder, head: head(), heads: HEADS, prop: prop(), disc: disc() };
+  const props = ENGINE_X.map((x) => [x, PROP_Y(x), PROP_Z]);
+  return { body, glass, ailerons, elevators, rudder, head: head(), heads: HEADS, prop: prop(), disc: disc(), props };
 }

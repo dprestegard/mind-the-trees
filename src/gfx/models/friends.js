@@ -157,8 +157,54 @@ function inflatable() {
   return m;
 }
 
+// A swept-wing fighter. Theirs is silver with red stars' worth of fried eggs;
+// ours is silver with a yellow band. Both are mostly intake.
+function fighter(k, k2, nose, mark) {
+  const m = mesh();
+  loft(m, [{ z: -7.4, y: 0.1, a: 0.5, b: 0.5, k: BK }, { z: -7.2, y: 0.1, a: 0.85, b: 0.85 }, { z: -2, y: 0, a: 1.15, b: 1.2 }, { z: 3, y: 0, a: 1.1, b: 1.15 },
+    { z: 6.8, y: -0.05, a: 0.92, b: 0.92, k: nose }, { z: 7.5, y: -0.05, a: 0.86, b: 0.86, k: BK }, { z: 6.6, y: -0.05, a: 0.02, b: 0.02, k: BK }], k, 12);
+  wings(m, [[0.9, -0.2, 2.2, -1.6, 0.34], [6.4, -0.3, -3, -4.8, 0.14]], k, k2);
+  wings(m, [[0.5, 1.5, -5.8, -7.8, 0.18], [2.8, 1.5, -7.4, -8.6, 0.08]], k, k2);
+  fin(m, 0, [[0.6, -3.4, -7.4, 0.26], [3.6, -6.6, -8.4, 0.12]], k, mark);
+  loft(m, [{ z: -0.4, y: 1, a: 0.01, b: 0.01 }, { z: 1, y: 1.05, a: 0.45, b: 0.5 }, { z: 3, y: 1, a: 0.5, b: 0.55 }, { z: 4.6, y: 0.7, a: 0.05, b: 0.05 }], [104, 176, 196], 8);
+  for (const s of [-1, 1]) {
+    foil(m, [[[s * 3.2, -0.14, -0.4], [s * 3.2, -0.14, -1.8], 0.04], [[s * 4.2, -0.15, -1.3], [s * 4.2, -0.15, -2.6], 0.04]], 'y', mark);
+    egg(m, s * 4.8, -0.2, -3, 0.75);
+    beam(m, [s * 0.7, -0.5, 6.4], [s * 0.7, -0.5, 7.9], 0.14, BK);
+  }
+  return m;
+}
+
+// All HQ could find: two wings, a lot of wire, and a tank of something.
+function duster() {
+  const A = [232, 186, 52];
+  const B = [196, 148, 40];
+  const m = mesh();
+  loft(m, [{ z: -6.6, y: 0.5, a: 0.1, b: 0.14 }, { z: -3, y: 0.2, a: 0.5, b: 0.8 }, { z: 1.4, y: 0, a: 0.85, b: 1.05 }, { z: 3.2, y: 0, a: 0.95, b: 0.95, k: DK },
+    { z: 3.9, y: 0, a: 0.8, b: 0.8, k: DK }, { z: 4.1, y: 0, a: 0.01, b: 0.01 }], A, 10);
+  wings(m, [[0.4, -0.7, 1.9, -0.2, 0.24], [7.2, -0.3, 1.7, 0, 0.18]], A, B);
+  wings(m, [[0.2, 2.1, 2.6, 0.5, 0.24], [7.6, 2.3, 2.4, 0.7, 0.18]], A, B);
+  wings(m, [[0.2, 0.4, -5.2, -6.8, 0.12], [2.8, 0.4, -5.6, -6.7, 0.08]], A, B);
+  fin(m, 0, [[0.5, -4.8, -6.8, 0.14], [2.6, -5.9, -6.9, 0.08]], A, RED);
+  for (const s of [-1, 1]) {
+    for (const x of [3.6, 6.2]) beam(m, [s * x, -0.4, 0.9], [s * x, 2.2, 1.5], 0.12, WD);
+    beam(m, [s * 1.1, -0.7, 1.4], [s * 1.6, -2.3, 1.8], 0.16, DK);
+    tube(m, s * 1.6, -2.3, [[1.3, 0.01], [1.35, 0.62], [2.25, 0.62], [2.3, 0.01]], BK, 12);
+    ball(m, s * 7.4, 0.9, 1, 0.2, RED, 6);
+  }
+  // The spray bar, and a pilot who had other plans for today.
+  beam(m, [-7, -0.95, 0.2], [7, -0.95, 0.2], 0.1, ST);
+  ball(m, 0, 1.35, -0.6, 0.42, [232, 172, 132], 8);
+  ball(m, 0, 1.55, -0.65, 0.46, [150, 120, 80], 8, 0.6);
+  return m;
+}
+
 export function makeFriendModels() {
-  const models = { jammer: jammer(), tug: tug(), line: line(), vinyl: vinyl(), paddle: paddle(), hunter: hunter(), balloon: inflatable() };
+  const silver = [208, 212, 218];
+  const models = {
+    jammer: jammer(), tug: tug(), line: line(), vinyl: vinyl(), paddle: paddle(), hunter: hunter(), balloon: inflatable(),
+    sabre: fighter(silver, [170, 176, 186], YL, YL), mig: fighter([176, 186, 190], [138, 148, 156], RED, RED), duster: duster(),
+  };
   for (const m of Object.values(models)) {
     for (let i = 11; i < m.data.length; i += 12) m.data[i] = SKIN.flat;
   }

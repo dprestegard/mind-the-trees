@@ -1,7 +1,6 @@
-// Playing the sounds: four engines and the air going round, and everything
+// Playing the sounds: the engines and the air going round, and everything
 // that happens once.
 
-import { ENGINE_X } from '../gfx/models/b50.js';
 import { RATE } from './dsp.js';
 import { createCap, createPicker } from './priority.js';
 import { ENGINE_FIRE, LOOPS, render, renderLoop, SOUNDS } from './sounds.js';
@@ -71,17 +70,39 @@ export function createSynth(mixer) {
       return { source, level, panner };
     };
     const engines = Object.keys(LOOPS).filter((n) => n.startsWith('engine')).map((name) => ({ ...loop(name), alive: true, cough: 0 }));
-    bed = { engines, wind: loop('wind'), rumble: loop('rumble') };
+    const jets = ['jet0', 'jet1'].map(loop);
+    bed = { engines, jets, was: 0, wind: loop('wind'), rumble: loop('rumble') };
     prepare();
   }
 
-  function update(state, quiet) {
+  // craft: which aeroplane is being listened to (aircraft.js).
+  function update(state, quiet, craft) {
     if (!bed || !ready()) return;
     const t = mixer.ctx.currentTime;
     const set = (param, v, k = 0.09) => param.setTargetAtTime(v, t, k);
     const fired = 44 + state.throttle * 14 + (state.v - 125) * 0.08;
     const lost = state.engines.filter((e) => !e).length;
+    // A new sortie puts them all back.
+    if (lost < bed.was) for (const e of bed.engines) [e.alive, e.cough] = [true, 0];
+    bed.was = lost;
+
+    // Jets: one noise a side, as loud as what is still turning there.
+    bed.jets.forEach((e, side) => {
+      let share = 0;
+      if (craft.jet) {
+        const mine = state.engines.filter((_, i) => (craft.engines[i] < 0) === (side === 0));
+        share = mine.filter(Boolean).length / mine.length;
+      }
+      set(e.source.playbackRate, 0.82 + state.throttle * 0.26 + (state.v - 165) * 0.0012, 0.6);
+      set(e.level.gain, !craft.jet ? 0 : share * (quiet ? 0.3 : 0.75 + state.throttle * 0.5), 0.3);
+      set(e.panner.pan, side ? 0.55 : -0.55);
+    });
+
     bed.engines.forEach((e, i) => {
+      if (craft.jet) {
+        set(e.level.gain, 0, 0.2);
+        return;
+      }
       const alive = state.engines[i];
       if (e.alive && !alive) {
         // Cough, splutter, stop.
@@ -95,7 +116,7 @@ export function createSynth(mixer) {
       const strain = 1 + lost * 0.035;
       set(e.source.playbackRate, (fired * TUNES[i] * (alive ? strain : 0.7)) / ENGINE_FIRE, 0.25);
       if (t > e.cough) set(e.level.gain, !alive ? 0 : quiet ? 0.3 : (0.7 + state.throttle * 0.45) * (1 + lost * 0.08));
-      set(e.panner.pan, ENGINE_X[i] / 17);
+      set(e.panner.pan, craft.engines[i] / 17);
     });
     const speed = clamp((state.v - 75) / 90, 0, 1);
     const low = clamp(1 - state.agl / 42, 0, 1);
@@ -108,7 +129,7 @@ export function createSynth(mixer) {
   function hush() {
     if (!bed || !mixer.ctx) return;
     const t = mixer.ctx.currentTime;
-    for (const e of [...bed.engines, bed.wind, bed.rumble]) {
+    for (const e of [...bed.engines, ...bed.jets, bed.wind, bed.rumble]) {
       e.level.gain.cancelScheduledValues(t);
       e.level.gain.setTargetAtTime(0, t, 0.2);
     }
@@ -148,6 +169,10 @@ export function createSynth(mixer) {
     release: simple('release'),
     bong: simple('bong'),
     silo: simple('silo'),
+    jetpass: (pan, dist = 200) => fire('jetpass', { pan, gain: (300 / Math.max(300, dist)) ** 0.5 }),
+    cannon: simple('cannon'),
+    lamp: (pan, dist = 300) => fire('lamp', { pan, gain: (500 / Math.max(500, dist)) ** 0.5 }),
+    spray: simple('spray'),
     launch: (pan, dist) => fire('launch', { pan, gain: (500 / Math.max(500, dist)) ** 0.5 }),
     pop: (pan, dist) => fire('pop', { pan, gain: (150 / Math.max(150, dist)) ** 0.5 }),
     flakfire: (pan, dist) => fire('flakfire', { pan, gain: (450 / Math.max(450, dist)) ** 0.8 }),

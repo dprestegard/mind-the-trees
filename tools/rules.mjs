@@ -1,10 +1,15 @@
-// Checks on the flying, radar, bombsight and wing rules, using a flat test field with things planted
-// exactly where they are needed.   node tools/rules.mjs
+// Checks on the flying, defences, bombsight and campaign rules, using a flat test field with
+// things planted exactly where they are needed.   node tools/rules.mjs
 
-import { B50 } from '../src/sim/aircraft.js';
-import { lineOfSight, UNSEEN_BELOW } from '../src/sim/defences.js';
+import { B47, B50 } from '../src/sim/aircraft.js';
+import { dusters, fitWing, loadCampaign, newCampaign, settle, usualWing } from '../src/sim/campaign.js';
+import { createDefences, lineOfSight, MIG_CLOSE, radarFloor, UNSEEN_BELOW, WARNING } from '../src/sim/defences.js';
 import { createFlight } from '../src/sim/flight.js';
+import { createOutlook } from '../src/sim/outlook.js';
 import { createSight } from '../src/sim/sight.js';
+import { createAttack } from '../src/sim/attack.js';
+import { runStick } from '../src/sim/autopilot.js';
+import { createWing } from '../src/sim/wing.js';
 import { PINE } from '../src/world/scenery.js';
 
 function field({ trees = [], solids = [], ground = () => 0 } = {}) {
@@ -49,6 +54,14 @@ function check(name, ok, note = '') {
   check('brushing collects foliage', r.s.foliage > 0);
 }
 {
+  // A pine under the right wingtip, deep enough to clip hard.
+  const tree = pine(19, 300);
+  const clipped = run(field({ trees: [tree] }), 19, 3.2);
+  const clean = run(field(), 19, 3.2);
+  check('a clipped tree throws you up and away from it', clipped.count('brush') > 0 && clipped.s.y > clean.s.y + 0.5 && clipped.s.yaw < clean.s.yaw,
+    `${clipped.count('brush')} brushes, up ${(clipped.s.y - clean.s.y).toFixed(2)}, yaw ${(clipped.s.yaw - clean.s.yaw).toFixed(3)}`);
+}
+{
   // Many tries: a wedged pine is a matter of luck.
   const row = [];
   for (let z = 200; z <= 2000; z += 200) row.push(pine(10, z));
@@ -77,7 +90,8 @@ function check(name, ok, note = '') {
 {
   const trees = [];
   for (let z = 300; z <= 5700; z += 300) for (let x = -900; x <= 900; x += 6) trees.push(pine(x, z, 34));
-  const r = run(field({ trees }), 9, 60);
+  // Knocks lift you out of a wood, so this one keeps burrowing back in.
+  const r = run(field({ trees }), 9, 60, (s) => ({ x: 0, y: Math.max(-0.6, Math.min(0.6, (9 - s.y) * 0.08)) }));
   check('losing all four engines ends in parachutes', r.count('bail') === 1 && r.s.phase === 'down', `${r.s.phase} ${r.s.stats.engines}`);
 }
 {
@@ -88,6 +102,46 @@ function check(name, ok, note = '') {
   const flight = createFlight(field(), B50, { bumps: 0 });
   for (let i = 0; i < 600; i++) flight.step(1 / 60, { x: 1, y: 0, throttle: 0 });
   check('you cannot turn round in the corridor', Math.abs(flight.state.yaw) <= 0.96, `yaw ${flight.state.yaw.toFixed(2)}`);
+}
+
+// Pulling up: gently in the middle of the stick, hard at the back of it.
+{
+  const gain = (craft, y) => {
+    const flight = createFlight(field(), craft, { bumps: 0 });
+    flight.state.y = 40;
+    for (let i = 0; i < 90; i++) flight.step(1 / 60, { x: 0, y, throttle: 0 });
+    return flight.state.y - 40;
+  };
+  for (const craft of [B50, B47]) {
+    const [half, full] = [gain(craft, 0.5), gain(craft, 1)];
+    check(`a ${craft.name} hauled right back clears a tall wood in a second and a half`, full > 70, `${full.toFixed(0)} m`);
+    check(`but half stick still climbs gently`, half < 25, `${half.toFixed(0)} m`);
+  }
+}
+
+// What radar reads of your speed.
+{
+  const paced = (throttle, tuning) => {
+    const flight = createFlight(field(), B50, { bumps: 0, ...tuning });
+    flight.state.y = 200;
+    for (let i = 0; i < 900; i++) flight.step(1 / 60, { x: 0, y: 0, throttle });
+    return flight.state.pace;
+  };
+  check('the throttle sets how much radar sees of you', paced(1) > 0.95 && paced(-1) < 0.05, `${paced(-1).toFixed(2)} to ${paced(1).toFixed(2)}`);
+  check('and the game-speed slider does not', Math.abs(paced(0, { speed: 0.7 }) - paced(0)) < 0.05);
+}
+
+// For radar, height counts from the treetops around you.
+{
+  const up = 35 + B50.clearance;          // 115 feet over the field
+  const wood = [];
+  for (let z = 0; z <= 600; z += 20) wood.push(pine(-20, z), pine(20, z));
+  const over = run(field({ trees: wood }), up, 3).s;
+  check('skimming the treetops hides you from radar', over.over < UNSEEN_BELOW && over.agl > UNSEEN_BELOW, `over ${over.over.toFixed(0)}, agl ${over.agl.toFixed(0)}`);
+  const open = run(field(), up, 3).s;
+  check('at the same height over a field it does not', open.over > UNSEEN_BELOW && open.over === open.agl, `over ${open.over.toFixed(0)}`);
+  const past = run(field({ trees: wood }), up, 8).s;
+  check('a wood behind you stops hiding you in a moment', past.z > 700 && past.over === past.agl, `z ${past.z.toFixed(0)} over ${past.over.toFixed(0)}`);
 }
 
 // A radar mast at the origin, with a hill between it and whatever is past z=500.
@@ -138,5 +192,233 @@ check('a bomb dropped in the middle of the wait goes bong', bomb((s, a) => {
 check('a bomb let go wide only digs', bomb((s, a) => a.t > 1 && Math.hypot(a.x, a.z) > 25).includes('miss'));
 check('nothing drops before you have had a look', !bomb((s, a) => a.t < 0.5).includes('release'));
 check('holding on to it too long passes the silo by', bomb(() => false).includes('passed'));
+
+// The runs seen from behind the bomber. The scripted pilot steers or aims; `press`
+// says when to click, and `hand` may spoil what it does.
+function runIn(style, press, { seed = 4, flak = 0, dead = [], hand } = {}) {
+  const ground = field();
+  const silos = style === 'string' ? [{ x: -36, z: 2820 }, { x: 0, z: 3000 }, { x: 36, z: 3180 }] : [{ x: 0, z: 3000 }];
+  const flight = createFlight(ground, B47, { bumps: 0 });
+  const attack = createAttack(style, silos, { terrain: ground.terrain, flight, seed, flak });
+  for (const i of dead) flight.state.engines[i] = false;
+  const held = {};
+  const events = [];
+  let peak = 0;
+  for (let i = 0; i < 60 * 60 && !attack.state.done; i++) {
+    const a = attack.state;
+    const input = { x: 0, y: 0, throttle: 0 };
+    if (!a.result) Object.assign(input, runStick(attack, flight.state, ground.terrain, held));
+    const c = attack.cue();
+    hand?.(input, c, flight.state, a);
+    input.release = !a.released && !a.result && press(c, a);
+    for (const e of attack.step(1 / 60, input)) events.push({ ...e, t: i / 60 });
+    peak = Math.max(peak, flight.state.agl);
+  }
+  return { types: events.map((e) => e.type), events, results: attack.state.results, peak };
+}
+// Press when the bombardier says, but `lag` seconds late.
+const told = (lag) => {
+  let seen = null;
+  return (c, a) => {
+    if (a.t < 0.05) seen = null;
+    if (seen === null && c.now) seen = a.t;
+    return seen !== null && a.t >= seen + lag;
+  };
+};
+for (const style of ['skip', 'toss', 'string']) {
+  let good = 0;
+  let tries = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    for (const lag of [0, 0.3, 0.6]) {
+      const { results } = runIn(style, told(lag), { seed, flak: 1 });
+      good += results.filter((r) => r === 'hit').length;
+      tries += results.length;
+    }
+  }
+  check(`${style}: pressing when told, even late, pops the silo (${good} of ${tries})`, good === tries);
+  const lame = runIn(style, told(0), { dead: [3, 4] });
+  check(`${style}: and can still be done with two engines gone on one side`, lame.results.every((r) => r === 'hit'), lame.results.join());
+  check(`${style}: never pressing lets it go past`, runIn(style, () => false).results.every((r) => r === 'passed'));
+  check(`${style}: nothing drops before you have had a look`, !runIn(style, (c, a) => a.t < 0.5).types.includes('release'));
+}
+check('skip: let go far too soon it only digs', runIn('skip', (c, a) => a.t > 1).results[0] === 'miss');
+const lofty = runIn('skip', (c) => c.on && Math.abs(c.dist) < 40, {
+  hand: (input, c, s) => (input.y = Math.max(-0.6, Math.min(0.8, (110 - s.agl) / 30 - s.pitch * 2.5))),
+});
+check('skip: from too high it clangs off the roof', lofty.results[0] === 'bong', lofty.results[0]);
+const level = (input) => (input.y = 0);
+const unpulled = runIn('toss', () => false, { hand: level });
+check('toss: the pull-up is called, and with no pull it goes past', unpulled.types.includes('pull') && unpulled.results[0] === 'passed' && unpulled.peak < 75);
+const clicked = runIn('toss', (c, a) => (c.pull && a.pulled < 0) || told(0)(c, a) || (a.pulled > 1.6 && c.on), { hand: level });
+check('toss: a click pulls up as well as the mouse does, and it climbs', clicked.results[0] === 'hit' && clicked.peak > 90, `${clicked.results[0]} ${clicked.peak.toFixed(0)} m`);
+const eager = runIn('toss', (c, a) => a.t > 1 && !a.called, { hand: level });
+check('toss: a click before the call does nothing', !eager.types.includes('release') && eager.peak < 75);
+const twice = runIn('toss', (c, a) => c.pull || (a.pulled >= 0 && a.pulled < 0.5));
+check('toss: a double click cannot throw it away', !twice.types.includes('release'));
+const hasty = runIn('toss', (c, a) => a.pulled > 0.7);
+check('toss: let go as soon as it can and it falls short', hasty.results[0] === 'miss', hasty.results[0]);
+const still = runIn('string', told(0), { hand: (input) => (input.x = 0) });
+check('string: a ring left where it started misses the row', still.results.every((r) => r !== 'hit'), still.results.join());
+const ragged = runIn('string', (c) => c.dist < -60);
+check('string: started late it misses the first', ragged.results[0] === 'miss' && ragged.results.includes('hit'), ragged.results.join());
+const row = runIn('string', told(0));
+const first = row.events.find((e) => e.type === 'release').t;
+const last = row.events.filter((e) => e.type === 'bomb-hit' || e.type === 'crater').at(-1).t;
+check(`string: the row is down in a few seconds (${(last - first).toFixed(1)} s)`, last - first < 7);
+
+// The later defences: one of them at a time, on the flat field.
+function against(map, { seconds = 30, height = 60, over, pace, escort = false, roll = () => 0, move = true } = {}) {
+  const world = field();
+  world.map = { seed: 3, radars: [], sams: [], flak: [], lights: [], ...map };
+  const defences = createDefences(world, { seed: 2 });
+  const f = { x: 0, y: height, z: 0, agl: height, over, pace, yaw: 0, pitch: 0, roll: 0, v: 120 };
+  const events = [];
+  const hurt = [];
+  for (let i = 0; i < seconds * 60; i++) {
+    if (move) f.z += 2;
+    f.roll = roll(defences.state);
+    if (typeof over === 'function') f.over = over(defences.state);
+    events.push(...defences.step(1 / 60, {
+      flight: f, velocity: [0, 0, move ? 120 : 0], right: [1, 0, 0], escort, jamming: false, dust: false,
+      hurt: (x, cause) => (hurt.push({ cause, at: defences.state.time }), true), shake: () => {},
+    }));
+  }
+  return { events, hurt, state: defences.state, count: (type) => events.filter((e) => e.type === type).length };
+}
+
+{
+  const site = (type) => ({ sams: [{ id: 'S', type, x: 1500, z: 0, range: 4000 }] });
+  const hedge = { height: 15, move: false };
+  check('a telegraph pole cannot see into the hedges', !against(site('s75'), hedge).count('launch'));
+  check('a short pole can', against(site('s125'), hedge).count('launch') > 0);
+  check('nor can it pick you out over a wood', !against(site('s75'), { height: 60, over: 15, move: false }).count('launch'));
+  // The faster you go the lower you have to be.
+  const at = (height, pace) => against(site('s75'), { height, pace, move: false }).count('launch') > 0;
+  check('flat out it finds you at a height that was safe cruising', at(22, 1) && !at(22, 0.5));
+  check('and throttled back you may fly higher', at(30, 0.5) && !at(30, 0));
+  check('flat out is still not as low as the ground', radarFloor(UNSEEN_BELOW, 1) > 15, `${radarFloor(UNSEEN_BELOW, 1).toFixed(0)} m`);
+  const shot = against(site('s125'), { height: 60, move: false });
+  check('and still gives you fair warning', shot.hurt.length > 0 && shot.state.log.every((h) => h.warned >= WARNING), JSON.stringify(shot.state.log));
+}
+{
+  // A lit country with a MiG field: a radar that has you, and nothing else.
+  const map = { migs: { first: 0, patience: 1, wait: 60 }, radars: [{ id: 'R', x: 500, z: 2000, range: 9000 }] };
+  const straight = against(map);
+  check('a MiG shoots a bomber that flies straight', straight.hurt.some((h) => h.cause === 'mig'), `${straight.count('mig')} passes`);
+  check('after a long enough look', MIG_CLOSE >= WARNING && straight.state.log.every((h) => h.warned >= WARNING));
+  const turning = against(map, { roll: (d) => (d.mig?.phase === 'firing' ? 0.9 : 0) });
+  check('turning hard as he fires spoils his aim', turning.count('migmiss') > 0 && !turning.hurt.length);
+  const escorted = against(map, { escort: true });
+  check('with fighters out no MiG comes', !escorted.count('mig') && !escorted.hurt.length);
+  {
+    // Their whole job is MiGs, so a MiG must never be how they are lost.
+    const flat = { map: { seed: 1 }, terrain: { groundAt: () => 0 } };
+    const always = () => 0;
+    const wing = createWing(flat, { wing: ['fighter', 'jammer'], gadget: 'chaff' });
+    check('a MiG never picks on the fighters', wing.lure([0, 0, 0], always, 'mig')?.role === 'jammer');
+    check('though a missile may', wing.lure([0, 0, 0], always)?.role === 'fighter');
+  }
+  check('nor down among the hedges', !against(map, { height: 20 }).count('mig'));
+  // Once one is behind you, skimming a wood hides you from radar but not from him.
+  const wooded = against(map, { height: 60, over: (d) => (d.mig ? 10 : 60) });
+  check('but his eyes are not fooled by a wood', wooded.hurt.some((h) => h.cause === 'mig') && !wooded.count('miglost'));
+}
+{
+  const lamp = { night: true, lights: [{ id: 'L', x: 200, z: 300, range: 1500 }] };
+  check('a searchlight finds a bomber that dawdles', against(lamp, { move: false, seconds: 40 }).count('lit') > 0);
+  check('but not one in the mist', !against({ ...lamp, clouds: [{ x: 0, z: 0, r: 900 }] }, { move: false, seconds: 40 }).count('lit'));
+}
+{
+  const hit = (craft, cause) => {
+    const flight = createFlight(field(), craft, { bumps: 0 });
+    flight.damage(5, cause, [0, 0, 0], []);
+    return flight.state.stats.engines;
+  };
+  check('a missile takes a whole pod off a B-47', hit(B47, 'missile') === 2);
+  check('but flak takes one engine', hit(B47, 'flak') === 1);
+  check('and a B-50 loses them singly', hit(B50, 'missile') === 1);
+}
+
+// The campaign's bookkeeping.
+{
+  const start = newCampaign();
+  const lost = settle(start, { silos: 0, wingLost: ['jammer'] }, ['jammer']);
+  check('with no silo you fly the raid again', lost.next.raid === 1 && !lost.report.advanced && lost.next.sorties === 1);
+  check('and the aircraft stays lost', lost.next.hangar.jammer === start.hangar.jammer - 1);
+  const won = settle(lost.next, { silos: 1, wingLost: [] }, ['jammer']);
+  check('one silo moves the war on', won.next.raid === 2 && won.report.returned.join() === 'jammer');
+  const second = settle(won.next, { silos: 3, wingLost: ['jammer'] }, ['jammer']);
+  check('a replacement arrives only every second raid', !won.report.replacement && second.report.replacement === 'jammer');
+  let c = start;
+  for (let i = 0; i < 4; i++) c = settle(c, { silos: 2, wingLost: [] }).next;
+  check('four raids passed is the end of the war so far', c.done && c.silos === 8);
+
+  const bare = { ...start, hangar: { jammer: 1, hunter: 0, decoy: 0, fighter: 0 } };
+  const map = { roles: ['jammer', 'hunter'] };
+  check('a bare hangar is made up with crop dusters', dusters(bare, map) === 2 && usualWing(bare, map).join() === 'jammer,duster,duster');
+  check('nobody can take what is not there', fitWing(bare, map, ['jammer', 'jammer', 'hunter']).join() === 'jammer,,');
+  check('a raid with no wing sends no dusters', dusters(bare, { roles: [] }) === 0);
+  check('a saved war is read back', loadCampaign(JSON.stringify(second.next))?.raid === 3);
+  check('rubbish is not', loadCampaign('{"raid":') === null && loadCampaign(null) === null && loadCampaign('{"version":9}') === null);
+}
+
+// What is coming, and telling the wing early.
+{
+  // Level flight at 150 m/s up a straight route: a gun on the right, a pole
+  // further on, a radar off to one side, and a gun nobody has mentioned.
+  const map = {
+    seed: 3, finish: 20000,
+    radars: [{ id: 'R1', x: -1500, z: 3000, range: 2600 }],
+    sams: [{ id: 'S1', x: 900, z: 11000, range: 2000, known: true }],
+    flak: [{ id: 'F1', x: 600, z: 6000, range: 950, known: true }, { id: 'F2', x: -600, z: 16000, range: 950, known: false }],
+  };
+  const terrain = { routeX: () => 0, groundAt: () => 0 };
+  const flyAlong = (presses, until, roles = ['jammer', 'hunter', 'decoy']) => {
+    const defences = createDefences({ map, terrain });
+    const outlook = createOutlook(terrain, defences);
+    const wing = createWing({ map, terrain }, { wing: roles, gadget: 'chaff' });
+    const f = { x: 0, y: 20, z: 0, v: 150, yaw: 0, pitch: 0, roll: 0, agl: 17 };
+    const seen = [];
+    const events = [];
+    for (let i = 0; f.z < until; i++) {
+      f.z += 2.5;
+      const out = outlook.calls(1 / 60, f);
+      const ctx = { flight: f, velocity: [0, 0, 150], defences, ahead: outlook.ahead(f) };
+      const press = presses.find((p) => !p.done && f.z >= p.z);
+      if (press) press.done = true;
+      wing.step(1 / 60, ctx, { order: press ? press.slot : null }, out);
+      for (const e of out) events.push({ ...e, z: f.z });
+      seen.push({ z: f.z, slots: wing.state.slots.map((w) => ({ mode: w.mode, prompt: w.prompt, target: w.target?.id })) });
+    }
+    const at = (z) => seen.find((x) => x.z >= z).slots;
+    return { events, at, of: (type) => events.filter((e) => e.type === type) };
+  };
+
+  const calm = flyAlong([], 18000);
+  const calls = calm.of('ahead');
+  const gun = calls.find((e) => e.sites.includes('F1'));
+  const warning = gun ? (createOutlook(terrain, createDefences({ map, terrain })).sites.find((e) => e.site.id === 'F1').from - gun.z) / 150 : 0;
+  check('a gun is called about twenty seconds before it can reach you', gun && warning > 18 && warning <= 20.1 && gun.side === 'right', `${warning.toFixed(1)} s, ${gun?.side}`);
+  check('everything on the route is called once', calls.flatMap((e) => e.sites).sort().join() === 'F1,F2,S1', calls.flatMap((e) => e.sites).join());
+  check('somewhere unheard of is only something', calls.find((e) => e.sites.includes('F2'))?.kinds[0] === 'unknown');
+
+  const early = flyAlong([{ z: 3000, slot: 0 }], 12000);
+  const started = early.of('order')[0];
+  check('the jammer told early waits', early.at(3100)[0].mode === 'standby' && early.of('standby').length === 1);
+  check('and starts as the pole comes into reach', started && started.z > 8500 && started.z < 9300, `z ${started?.z}`);
+
+  const soonest = flyAlong([{ z: 100, slot: 0 }], 12000);
+  check('however early it is told', soonest.at(200)[0].mode === 'standby' && soonest.of('order')[0]?.z > 8500, `${soonest.at(200)[0].mode} ${soonest.of('order')[0]?.z}`);
+
+  const hunt = flyAlong([{ z: 500, slot: 1 }], 6000);
+  const dive = hunt.of('order')[0];
+  check('the hunter told early waits for the gun, not the radar', hunt.at(600)[1].mode === 'standby' && dive && hunt.at(dive.z)[1].target === 'F1', `${hunt.at(600)[1].mode} ${dive && hunt.at(dive.z)[1].target}`);
+
+  const off = flyAlong([{ z: 3000, slot: 0 }, { z: 4000, slot: 0 }], 12000);
+  check('a second press calls it off', off.of('cancel').length === 1 && off.of('order').length === 0 && off.at(12000 - 5)[0].mode === 'follow');
+
+  check('a card lights when its moment is near', !calm.at(3000)[0].prompt && /pole/.test(calm.at(8500)[0].prompt || ''), `${calm.at(8500)[0].prompt}`);
+  check('and the hunter\'s says what it would dive on', /guns/.test(calm.at(3500)[1].prompt || ''), `${calm.at(3500)[1].prompt}`);
+}
 
 if (failures) process.exit(1);

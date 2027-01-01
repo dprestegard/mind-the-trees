@@ -2,7 +2,9 @@
 // route. Flies the title screen, and the balance checks in tools/.
 
 import { clamp, rng } from '../world/noise.js';
-import { B50 } from './aircraft.js';
+import { MIG_CLOSE } from './defences.js';
+import { AIM, RUNS } from './attack.js';
+import { pathAt } from './flight.js';
 import { HIT_RADIUS } from './sight.js';
 
 // margin: metres it tries to keep above whatever is coming; lag: reaction time.
@@ -10,7 +12,21 @@ export const PILOTS = {
   steady: { margin: 7, lag: 0.05, look: 3.2, wobble: 0, dodges: true },
   clumsy: { margin: -4, lag: 0.4, look: 1.6, wobble: 0.3 },
   showing: { margin: 4, lag: 0.25, look: 3, wobble: 0, dodges: true },
+  // An ordinary person: shy of the trees, so up where things can see them.
+  rough: { margin: 18, lag: 0.28, look: 2.4, wobble: 0.15, dodges: true },
 };
+
+// Where to hold the stick to fly at this angle.
+function stickFor(craft, angle) {
+  let low = -1;
+  let high = 1;
+  for (let i = 0; i < 16; i++) {
+    const mid = (low + high) / 2;
+    if (pathAt(craft, mid) < angle) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
 
 // The highest thing under a swath as wide as the wings, at (x, z).
 function roofAt(world, x, z, yaw) {
@@ -69,10 +85,7 @@ export function createPilot(world, craft, pilot, seed = 1) {
 
     // Pick the flight path that clears everything in the next few seconds.
     const slope = climbNeeded(s, s.yaw, 0.3, pilot.look, 0.12);
-    const angle = clamp(Math.atan(slope), -craft.dive, craft.climb);
-    const norm = angle > 0 ? angle / craft.climb : angle / craft.dive;
-    // Undo the stick's response curve.
-    let y = Math.sign(norm) * ((-0.45 + Math.sqrt(0.2025 + 2.2 * Math.abs(norm))) / 1.1);
+    let y = stickFor(craft, clamp(Math.atan(slope), -craft.dive, craft.climb + craft.zoom));
 
     drift += (R() - 0.5) * 0.08 - drift * 0.01;
     x += drift * pilot.wobble;
@@ -89,6 +102,31 @@ export function createPilot(world, craft, pilot, seed = 1) {
   };
 }
 
+// ---- flying a bombing run ----
+
+// Flown: nose at the target, height held. With an engine out the aircraft pulls
+// to one side, so it learns how much stick to hold against it. `held` is what it
+// remembers, carried by the caller from one call to the next.
+export function runStick(run, s, terrain, held = {}, dt = 1 / 60) {
+  const a = run.state;
+  const rule = RUNS[a.style];
+  const c = run.cue();
+  // Aimed: move the mouse until the ring is over it, and haul when shouted at.
+  if (a.aimed) {
+    if (a.t < 0.05) held.x = 0;
+    held.x = clamp((held.x || 0) + (c.across / AIM) * Math.min(1, dt * 6), -1, 1);
+    return { x: held.x, y: a.called ? 1 : 0 };
+  }
+  const at = a.target;
+  const turn = Math.atan2(at.x - s.x, at.z - s.z) - s.yaw;
+  const error = Math.atan2(Math.sin(turn), Math.cos(turn));
+  if (Math.abs(error) < 0.15) held.trim = clamp((held.trim || 0) + error * dt * 6, -0.6, 0.6);
+  const x = clamp(error * 5 + (held.trim || 0), -1, 1);
+  const ground = terrain.groundAt(s.x + Math.sin(s.yaw) * s.v, s.z + Math.cos(s.yaw) * s.v);
+  const low = ground + rule.height - (s.y - 3);
+  return { x, y: clamp(low / 30 - s.pitch * 2.5, -0.6, 0.8) };
+}
+
 // ---- flying a whole raid ----
 
 // breakAt: seconds before a missile arrives at which it breaks hard (0: never).
@@ -96,22 +134,49 @@ export const CREWS = {
   steady: { flying: PILOTS.steady, breakAt: 1.7, hide: true, orders: true, weave: true, sight: 'good' },
   careful: { flying: PILOTS.showing, breakAt: 1.5, hide: true, orders: true, weave: true, sight: 'fair' },
   clumsy: { flying: PILOTS.clumsy, breakAt: 0, hide: false, orders: false, weave: false, sight: 'poor' },
+  // Breaks late, forgets to weave, and is slow with the bombs.
+  rough: { flying: PILOTS.rough, breakAt: 1.1, hide: false, orders: true, weave: false, sight: 'fair', notice: 0.5 },
   // Flies well enough and ignores the war altogether.
   tourist: { flying: PILOTS.steady, breakAt: 0, hide: false, orders: false, weave: false, sight: 'good' },
 };
 
 export function createRaidPilot(raid, world, crew, seed = 1) {
   const flying = { ...crew.flying };
-  const stick = createPilot(world, B50, flying, seed);
+  const stick = createPilot(world, raid.craft, flying, seed);
   let t = 0;
   let breaking = 0;
   let turn = 1;
   let releaseWait = 0;
+  let steadyCue = 0;
+  const held = {};
+  // A crew that is not paying attention misses some of what comes at it.
+  const R = rng(seed * 31 + 7);
+  const seen = new Map();
+  const noticed = (id) => {
+    if (!seen.has(id)) seen.set(id, R() < (crew.notice ?? 1));
+    return seen.get(id);
+  };
 
   return function fly(dt) {
     t += dt;
     const st = raid.state;
     const out = { x: 0, y: 0, throttle: 0, release: false, chaff: false, gadget: false, order: null };
+
+    if (st.phase === 'sight' && st.sight.style !== 'sight') {
+      const a = st.sight;
+      if (a.result) return out;
+      Object.assign(out, runStick(raid.sight, st.flight, world.terrain, held, dt));
+      if (a.released) return out;
+      const c = raid.sight.cue();
+      steadyCue = c.now ? steadyCue + dt : 0;
+      if (crew.sight === 'good') out.release = c.now;
+      else if (crew.sight === 'fair') out.release = steadyCue > 0.2;
+      else {
+        // Presses when it looks about right, which it is not.
+        out.release = c.dist < ((seed * 137) % 400) - 160;
+      }
+      return out;
+    }
 
     if (st.phase === 'sight') {
       const a = st.sight;
@@ -136,7 +201,7 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
     let worst = null;
     let soonest = Infinity;
     for (const m of d.missiles) {
-      if (m.lost || m.target !== 'player') continue;
+      if (m.lost || m.target !== 'player' || !noticed(m.id)) continue;
       const tti = Math.hypot(m.x - s.x, m.y - s.y, m.z - s.z) / (m.speed + 60);
       if (tti < soonest) {
         soonest = tti;
@@ -144,8 +209,9 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       }
     }
 
+    const mig = d.mig && d.mig.phase !== 'leaving' && noticed(d.mig.id) ? d.mig : null;
     // Get down among the hedges while anything is looking.
-    const hunted = crew.hide && (worst || d.lock > 0.25 || (d.seen && !d.alert));
+    const hunted = crew.hide && (worst || mig || d.lit || d.lock > 0.25 || (d.seen && !d.alert));
     flying.margin = hunted ? 1.5 : crew.flying.margin;
     const input = stick(dt, s);
     out.x = input.x;
@@ -157,6 +223,11 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       turn = rel > 0 ? 1 : -1;
       breaking = 1.9;
       out.chaff = true;
+    }
+    // Guns behind: turn as he opens up.
+    if (crew.breakAt && mig && (mig.phase === 'firing' || mig.t > MIG_CLOSE - 0.35) && !mig.fired && breaking <= 0) {
+      turn = -mig.side;
+      breaking = 1.4;
     }
     if (breaking > 0) {
       breaking -= dt;
@@ -171,9 +242,12 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       const slots = st.wing.slots;
       const ready = (role) => slots.findIndex((w) => w.role === role && w.mode === 'follow' && !w.lost);
       let want = -1;
-      if ((worst || d.lock > 0.3) && !st.wing.jamming) want = ready('jammer');
-      if (want < 0 && worst && soonest > 2) want = ready('decoy');
-      if (want < 0 && (d.lock > 0.15 || d.flak.some((g) => g.engaged))) want = ready('hunter');
+      const troubled = d.lock > 0.15 || d.lit || d.flak.some((g) => g.engaged);
+      if (mig && !st.wing.escorting) want = ready('fighter');
+      if (want < 0 && (worst || d.lock > 0.3) && !st.wing.jamming) want = ready('jammer');
+      if (want < 0 && ((worst && soonest > 2) || mig)) want = ready('decoy');
+      if (want < 0 && troubled) want = ready('hunter');
+      if (want < 0 && (worst || troubled)) want = ready('duster');
       if (want >= 0 && Math.floor(t * 4) !== Math.floor((t - dt) * 4)) out.order = want;
       if (worst && soonest > 2.5 && !st.wing.floating.length) out.gadget = true;
     }

@@ -124,7 +124,7 @@ Reference: the gun camera stills in `F:\sage\explorations\intercept-3d\stills`, 
 
 | | Dacha today | Mind the Trees |
 |---|---|---|
-| Lines of picture | about 296 | 360 (640×360 at 16:9) |
+| Lines of picture | about 296 | 720 (1280×720 at 16:9) |
 | Aircraft | 1,200 to 2,600 triangles | Lead 5,000 to 7,000; wing about 3,000 |
 | Shades per colour channel | about 13 | 32 |
 | Dither | Obvious everywhere | Seen in sky, haze, smoke and shadow; hardly at all on aircraft |
@@ -174,7 +174,7 @@ Invert-Y is an option. The game must be playable using captions alone, with soun
 ## How it is built
 
 - Plain JavaScript modules with no build step and no libraries, hosted on GitHub Pages like the others. It needs a small local server to run, as SAGE does.
-- **Graphics move from Dacha's software renderer to the GPU (WebGL2).** Thousands of trees and bigger models won't fit in the old one. The scene is drawn at 640×360, then a final pass reduces colours and dithers, so it still looks like 1993.
+- **Graphics move from Dacha's software renderer to the GPU (WebGL2).** Thousands of trees and bigger models won't fit in the old one. The scene is drawn at 1280×720, then a final pass reduces colours and dithers, so it still looks like 1993.
 - Models and textures are still built in code. Dacha's modelling helpers and several of its models (jammer, launchers, dacha, cow) are the starting point, copied in rather than shared.
 - **The game rules run without graphics or sound**, so scripted players can fly the campaign in Node for balancing.
 

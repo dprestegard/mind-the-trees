@@ -8,8 +8,22 @@ import { basis, toWorld } from './basis.js';
 export const RADAR_HEIGHT = 75;  // above this the border radar would have you
 export const LOW_HEIGHT = 25;    // "on the deck"
 
+// A radar cannot pick you out from the trees around you, so for hiding, height
+// counts from their tops.
+const COVER_REACH = 25;          // metres away a tree can be and still hide you
+const COVER_FALL = 20;           // metres a second its cover is left behind
+
 const START_AGL = 32;    // already among the treetops
 const CEILING = 260;
+const ZOOM_FROM = 0.65;  // the stick this far back and the whole crew haul on it
+
+// Gentle near the middle of the stick, keen at the edges.
+const curve = (v) => v * (0.45 + 0.55 * Math.abs(v));
+
+// The flight path the stick asks for, with every engine running.
+export const pathAt = (craft, sy) => (sy > 0
+  ? curve(sy) * craft.climb + clamp((sy - ZOOM_FROM) / (1 - ZOOM_FROM), 0, 1) * craft.zoom
+  : curve(sy) * craft.dive);
 
 // How wide a tree is, this far below its tip.
 export function crownAt(tree, depth) {
@@ -29,10 +43,14 @@ export function createFlight(world, craft, tuning = {}) {
     x: terrain.routeX(0), y: 0, z: 0,
     yaw: terrain.routeHeading(0), pitch: 0, roll: 0,
     v: mix(craft.minSpeed, craft.maxSpeed, 0.5), throttle: 0.5,
-    engines: [true, true, true, true],
+    pace: 0.5,             // that speed, 0 as slow as she goes, 1 flat out: radar reads it
+    engines: craft.engines.map(() => true),
     snag: null,            // { side } while a pine is wedged in a wing
     foliage: 0,
-    agl: START_AGL, time: 0, phase: 'fly',
+    agl: START_AGL,        // height over the ground
+    over: START_AGL,       // and over whatever is under you, which is what radar reads
+    canopy: 0,             // how far the one is below the other
+    time: 0, phase: 'fly',
     jolt: 0, kick: 0, invulnerable: 0, fallen: 0,
     stats: { low: 0, high: 0, brushes: 0, snags: 0, engines: 0, aglSum: 0, flown: 0 },
   };
@@ -48,8 +66,18 @@ export function createFlight(world, craft, tuning = {}) {
   let clipWait = 0;
   let clipped = 0;             // how hard the last clip was
 
-  function loseEngine(localX, cause, at, events) {
-    if (s.invulnerable > 0) return false;
+  // How high the treetops around here stand above the ground below you.
+  function treetops(ground) {
+    let top = ground;
+    world.treesAround(s.x, s.z, COVER_REACH, (tree) => {
+      if (tree.gone || tree.type === BUSH || tree.y + tree.h <= top) return;
+      if (Math.hypot(tree.x - s.x, tree.z - s.z) < COVER_REACH) top = tree.y + tree.h;
+    });
+    return top - ground;
+  }
+
+  // The running engine nearest to where it was hit.
+  function nearest(localX) {
     let best = -1;
     let dist = Infinity;
     craft.engines.forEach((ex, i) => {
@@ -58,11 +86,20 @@ export function createFlight(world, craft, tuning = {}) {
         best = i;
       }
     });
-    if (best < 0) return false;
-    s.engines[best] = false;
+    return best;
+  }
+
+  function loseEngine(localX, cause, at, events) {
+    if (s.invulnerable > 0 || nearest(localX) < 0) return false;
+    // A missile or a MiG's guns take the engine next to it too, if there is a pod.
+    const count = craft.pod && (cause === 'missile' || cause === 'mig') ? 2 : 1;
+    for (let i = 0; i < count && nearest(localX) >= 0; i++) {
+      const best = nearest(localX);
+      s.engines[best] = false;
+      s.stats.engines++;
+      events.push({ type: 'hit', cause, engine: best, x: at[0], y: at[1], z: at[2] });
+    }
     s.invulnerable = 3.5;    // one lesson at a time
-    s.stats.engines++;
-    events.push({ type: 'hit', cause, engine: best, x: at[0], y: at[1], z: at[2] });
     if (!s.engines.some(Boolean)) {
       s.phase = 'falling';
       events.push({ type: 'bail' });
@@ -70,8 +107,9 @@ export function createFlight(world, craft, tuning = {}) {
     return true;
   }
 
-  // What a clip does to the aeroplane: it loses way, and the wing that caught
-  // is dragged down and round. A row of trees counts once, not ten times.
+  // What a clip does to the aeroplane: it loses way, and the crown flicks that
+  // wing up and away, so that one knock does not lead to the next. A row of
+  // trees counts once, not ten times.
   const clip = (side, hard) => {
     const weight = hard ? 2 : 1;
     if (clipWait > 0 && weight <= clipped) return;
@@ -79,8 +117,8 @@ export function createFlight(world, craft, tuning = {}) {
     clipped = weight;
     // Never so slow that the next tree is a certainty.
     s.v = Math.max(Math.min(s.v, craft.minSpeed), s.v * (hard ? 0.93 : 0.975));
-    s.roll += side * (hard ? 0.32 : 0.13);
-    s.kick -= hard ? 4 : 1.5;
+    s.roll -= side * (hard ? 0.2 : 0.08);
+    s.kick = Math.max(s.kick, hard ? 7 : 3.5);
     s.jolt = Math.max(s.jolt, hard ? 0.85 : 0.45);
   };
 
@@ -287,14 +325,14 @@ export function createFlight(world, craft, tuning = {}) {
       }
     }
 
-    // Gentle near the middle of the stick, keen at the edges.
-    const curve = (v) => v * (0.45 + 0.55 * Math.abs(v));
     let dragYaw = 0;
     let dragRoll = 0;
     let alive = 0;
+    const count = craft.engines.length;
     craft.engines.forEach((ex, i) => {
       if (s.engines[i]) alive++;
-      else dragYaw += Math.sign(ex) * (Math.abs(ex) > 8 ? 0.075 : 0.048);
+      // Each one matters less the more of them there are.
+      else dragYaw += Math.sign(ex) * (Math.abs(ex) > 8 ? 0.075 : 0.048) * (4 / count);
     });
     if (s.snag) {
       dragYaw += s.snag.side * 0.16;
@@ -303,10 +341,13 @@ export function createFlight(world, craft, tuning = {}) {
     dragRoll += dragYaw * 0.5;
 
     const rollWanted = curve(sx) * craft.maxRoll + dragRoll;
-    const power = 0.4 + 0.6 * (alive / 4);
-    const pitchWanted = s.phase === 'falling' ? -0.3 : curve(sy) * (sy > 0 ? craft.climb * power : craft.dive);
+    const share = alive / count;
+    const power = 0.4 + 0.6 * share;
+    const pitchWanted = s.phase === 'falling' ? -0.3 : pathAt(craft, sy) * (sy > 0 ? power : 1);
+    // Hauled back, she answers quicker.
+    const pitchTau = craft.pitchTau * (sy > ZOOM_FROM ? 0.6 : 1);
     s.roll += (rollWanted - s.roll) * (1 - Math.exp(-dt / craft.rollTau));
-    s.pitch += (pitchWanted - s.pitch) * (1 - Math.exp(-dt / craft.pitchTau));
+    s.pitch += (pitchWanted - s.pitch) * (1 - Math.exp(-dt / pitchTau));
 
     s.yaw += (Math.sin(s.roll) * craft.maxTurn * t.agility + dragYaw) * dt;
 
@@ -324,9 +365,11 @@ export function createFlight(world, craft, tuning = {}) {
       }
     }
 
-    const cruise = mix(craft.minSpeed, craft.maxSpeed, s.throttle) * t.speed * (0.56 + 0.44 * (alive / 4)) * (s.snag ? 0.82 : 1);
+    const cruise = mix(craft.minSpeed, craft.maxSpeed, s.throttle) * t.speed * (0.56 + 0.44 * share) * (s.snag ? 0.82 : 1);
     s.v += (cruise - s.v) * (1 - Math.exp(-dt / craft.speedTau)) - 9.8 * Math.sin(s.pitch) * 0.8 * dt;
     s.v = Math.max(45, s.v);
+    // The speed slider in the settings is not something a radar can tell.
+    s.pace = clamp((s.v / t.speed - craft.minSpeed) / (craft.maxSpeed - craft.minSpeed), 0, 1);
 
     // Low air is lumpy.
     const low = clamp(1 - s.agl / 90, 0, 1);
@@ -357,12 +400,15 @@ export function createFlight(world, craft, tuning = {}) {
       }
     }
 
-    s.agl = Math.max(0, s.y - craft.clearance - terrain.groundAt(s.x, s.z));
+    const ground = terrain.groundAt(s.x, s.z);
+    s.agl = Math.max(0, s.y - craft.clearance - ground);
+    s.canopy = Math.max(treetops(ground), s.canopy - COVER_FALL * dt);
+    s.over = Math.max(0, s.agl - s.canopy);
     if (s.phase === 'fly') {
       s.stats.flown += dt;
       s.stats.aglSum += s.agl * dt;
-      if (s.agl < LOW_HEIGHT) s.stats.low += dt;
-      if (s.agl > RADAR_HEIGHT) s.stats.high += dt;
+      if (s.over < LOW_HEIGHT) s.stats.low += dt;
+      if (s.over > RADAR_HEIGHT) s.stats.high += dt;
       if (s.z >= map.finish) {
         s.phase = 'done';
         events.push({ type: 'finish' });
@@ -387,19 +433,29 @@ export function createFlight(world, craft, tuning = {}) {
     s.kick += (R() - 0.5) * strength * 6;
   };
 
-  // Put the aircraft back on the route further along, after the bombing.
-  function rejoin(z) {
-    s.z = z;
-    s.x = terrain.routeX(z);
-    s.yaw = terrain.routeHeading(z);
-    s.pitch = 0;
-    s.roll = 0;
+  // Fly her where somebody else says, as on a bombing run: no wind, no trees.
+  // pose: any of x, y, z, yaw, pitch, roll, v.
+  function guide(dt, pose) {
+    s.time += dt;
+    s.jolt *= Math.exp(-dt * 4);
     s.kick = 0;
-    s.jolt = 0;
-    s.y = terrain.groundAt(s.x, z) + craft.clearance + 55;
-    s.agl = 55;
+    Object.assign(s, pose);
+    s.agl = s.over = Math.max(0, s.y - craft.clearance - terrain.groundAt(s.x, s.z));
+    s.canopy = 0;
+  }
+
+  // Put the aircraft somewhere, flying level.
+  function place(x, z, yaw, height) {
+    Object.assign(s, { x, z, yaw, pitch: 0, roll: 0, kick: 0, jolt: 0, canopy: 0 });
+    s.y = terrain.groundAt(x, z) + craft.clearance + height;
+    s.agl = s.over = height;
     s.invulnerable = 2;
   }
 
-  return { state: s, step, craft, damage, shake, rejoin };
+  // Put the aircraft back on the route further along, after the bombing.
+  function rejoin(z) {
+    place(terrain.routeX(z), z, terrain.routeHeading(z), 55);
+  }
+
+  return { state: s, step, craft, damage, shake, place, guide, rejoin };
 }

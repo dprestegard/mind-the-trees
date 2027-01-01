@@ -4,13 +4,13 @@ const LINES = [200, 240, 296, 360, 450, 540, 720];
 const SHADES = [6, 9, 13, 20, 32, 64, 256];
 
 export const DEFAULTS = {
-  lines: 360, shades: 32, dither: 1, planeDither: 0.12, haze: 1,
+  lines: 720, shades: 32, dither: 1, planeDither: 0.12, haze: 1,
   speed: 1, agility: 1, bumps: 1, camera: 1, mouse: 1, invert: false,
   volume: 0.8, muted: false,
 };
 
 export const PRESETS = {
-  'Mind the Trees': { lines: 360, shades: 32, dither: 1, planeDither: 0.12, haze: 1 },
+  'Mind the Trees': { lines: 720, shades: 32, dither: 1, planeDither: 0.12, haze: 1 },
   'Like Dacha': { lines: 296, shades: 13, dither: 1, planeDither: 1, haze: 1 },
   'Clean': { lines: 720, shades: 256, dither: 0, planeDither: 0, haze: 1 },
 };

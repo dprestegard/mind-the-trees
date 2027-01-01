@@ -2,13 +2,17 @@
 // and blows it up with hard pixels.
 
 import { attributes, buffer, program, renderTarget, textureArray } from './gl.js';
-import { chain, placement, rotationX, rotationY, rotationZ, scaling, translation, viewProjection } from './math.js';
+import { AIRCRAFT } from '../sim/aircraft.js';
+import { LIGHTS } from './lights.js';
+import { chain, placement, rotationAbout, rotationX, rotationY, rotationZ, scaling, translation, viewProjection } from './math.js';
 import { STRIDE, triangles } from './mesh.js';
-import { makeB50, ENGINE_X, PROP_Y, PROP_Z } from './models/b50.js';
+import { makeB47 } from './models/b47.js';
+import { makeB50 } from './models/b50.js';
 import { makeFriendModels } from './models/friends.js';
 import { makeGroundModels } from './models/ground.js';
 import { makeTrees } from './models/trees.js';
 import { makeWarModels } from './models/war.js';
+import { rng } from '../world/noise.js';
 import * as S from './shaders.js';
 import { groundTextures, skinTextures } from './textures.js';
 
@@ -18,23 +22,20 @@ const unit = (v) => {
 };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-// A low morning sun behind your right shoulder, so that the bomber's shadow
-// falls ahead and to the left, where you can see it and judge your height.
-export const SUN = unit([0.55, 0.62, -0.56]);
-const SHADOW_X = unit(cross([0, 1, 0], SUN));
-const SHADOW_Y = cross(SUN, SHADOW_X);
-
 const CHUNK = 32;          // terrain cells on a side
 const PATCH = 256;         // metres of woodland per draw
-const FOG = 1550;
 const LINE_STEP = 8;
 const PARTICLE_FLOATS = 12;
-const MAX_PARTICLES = 4200;
+const MAX_PARTICLES = 4600;
 
-export function createRenderer(canvas, world) {
+export function createRenderer(canvas, firstWorld) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('This game needs WebGL2, which this browser does not offer.');
-  const { terrain } = world;
+  let world = null;
+  let terrain = null;
+  let light = LIGHTS.morning;
+  let shadowX = null;
+  let shadowY = null;
 
   const programs = {
     terrain: program(gl, S.terrainVS, S.terrainFS),
@@ -42,6 +43,7 @@ export function createRenderer(canvas, world) {
     model: program(gl, S.modelVS, S.modelFS),
     tree: program(gl, S.treeVS, S.modelFS),
     particle: program(gl, S.particleVS, S.particleFS),
+    beam: program(gl, S.beamVS, S.beamFS),
     shadow: program(gl, S.shadowVS, S.shadowFS),
     post: program(gl, S.postVS, S.postFS),
   };
@@ -62,19 +64,32 @@ export function createRenderer(canvas, world) {
     return { vao, buf, count: m.data.length / STRIDE };
   }
 
-  const b50 = makeB50();
-  const plane = {
-    body: upload(b50.body),
-    glass: upload(b50.glass),
-    head: upload(b50.head),
-    prop: upload(b50.prop),
-    disc: upload(b50.disc),
-    ailerons: b50.ailerons.map((a) => ({ ...a, mesh: upload(a.mesh) })),
-    elevators: b50.elevators.map((a) => ({ ...a, mesh: upload(a.mesh) })),
-    rudder: { ...b50.rudder, mesh: upload(b50.rudder.mesh) },
-  };
-  const planeTriangles = [b50.body, b50.glass, b50.disc, b50.rudder.mesh, ...b50.ailerons.map((a) => a.mesh), ...b50.elevators.map((a) => a.mesh)]
-    .reduce((n, m) => n + triangles(m), 0) + triangles(b50.head) * b50.heads.length + triangles(b50.prop) * 4;
+  // Each aircraft is built the first time it is flown.
+  const MAKERS = { b50: makeB50, b47: makeB47 };
+  const planes = {};
+  function planeFor(name) {
+    if (planes[name]) return planes[name];
+    const model = MAKERS[name]();
+    const solid = [model.body, model.glass, model.rudder.mesh, ...model.ailerons.map((a) => a.mesh), ...model.elevators.map((a) => a.mesh)];
+    if (model.disc) solid.push(model.disc);
+    planes[name] = {
+      craft: AIRCRAFT[name],
+      body: upload(model.body),
+      glass: upload(model.glass),
+      head: upload(model.head),
+      heads: model.heads,
+      props: model.props,
+      prop: model.prop && upload(model.prop),
+      disc: model.disc && upload(model.disc),
+      ailerons: model.ailerons.map((a) => ({ ...a, mesh: upload(a.mesh) })),
+      elevators: model.elevators.map((a) => ({ ...a, mesh: upload(a.mesh) })),
+      rudder: { ...model.rudder, mesh: upload(model.rudder.mesh) },
+      triangles: Math.round(solid.reduce((n, m) => n + triangles(m), 0) + triangles(model.head) * model.heads.length
+        + (model.prop ? triangles(model.prop) * model.props.length : 0)),
+    };
+    return planes[name];
+  }
+  let plane = null;
 
   const groundModels = {};
   for (const [name, m] of Object.entries({ ...makeGroundModels(), ...makeWarModels(), ...makeFriendModels() })) groundModels[name] = upload(m);
@@ -94,7 +109,32 @@ export function createRenderer(canvas, world) {
   }
   const indexBuffer = buffer(gl, indices, gl.ELEMENT_ARRAY_BUFFER);
 
-  const chunks = [];
+  let chunks = [];
+  let lineTex = null;
+  const lakes = new Float32Array(12);
+  let patches = new Map();
+  const slots = new Map();   // tree -> where its instance lives
+  let props = [];
+  let mist = [];
+  let owned = [];            // buffers belonging to the country now loaded
+
+  const keep = (buf) => {
+    owned.push(buf);
+    return buf;
+  };
+
+  function unload() {
+    for (const chunk of chunks) gl.deleteVertexArray(chunk.vao);
+    for (const patch of patches.values()) for (const kind of patch.kinds) kind?.vaos.forEach((vao) => vao && gl.deleteVertexArray(vao));
+    for (const buf of owned) gl.deleteBuffer(buf);
+    if (lineTex) gl.deleteTexture(lineTex);
+    chunks = [];
+    owned = [];
+    patches = new Map();
+    slots.clear();
+  }
+
+  function buildGround() {
   const { nx, nz, cell, x0, z0, heights, hills } = terrain;
   const H = (i, j) => heights[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
   for (let cj = 0; cj + CHUNK < nz; cj += CHUNK) {
@@ -115,7 +155,7 @@ export function createRenderer(canvas, world) {
       }
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
-      attributes(gl, buffer(gl, data), 7, [[0, 3, 0], [1, 3, 3], [2, 1, 6]]);
+      attributes(gl, keep(buffer(gl, data)), 7, [[0, 3, 0], [1, 3, 3], [2, 1, 6]]);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
       gl.bindVertexArray(null);
       const half = (CHUNK * cell) / 2;
@@ -134,19 +174,20 @@ export function createRenderer(canvas, world) {
     lines[i] = terrain.riverX(terrain.z0 + i * LINE_STEP);
     lines[samples + i] = terrain.roadX(terrain.z0 + i * LINE_STEP);
   }
-  const lineTex = gl.createTexture();
+  lineTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE2);
   gl.bindTexture(gl.TEXTURE_2D, lineTex);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, samples, 2);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, samples, 2, gl.RED, gl.FLOAT, lines);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  const lakes = new Float32Array(12);
+  lakes.fill(0);
   terrain.lakes.slice(0, 4).forEach((l, i) => lakes.set([l.x, l.z, l.r], i * 3));
+  }
 
   // ---- woodland, instanced per patch and kind ----
 
-  const patches = new Map();
+  function buildWoods() {
   for (const tree of world.trees) {
     const key = `${Math.floor(tree.x / PATCH)},${Math.floor(tree.z / PATCH)}`;
     let patch = patches.get(key);
@@ -160,17 +201,52 @@ export function createRenderer(canvas, world) {
     }
     patch.kinds[tree.type].push(tree);
   }
-  const slots = new Map();   // tree -> where its instance lives
   for (const patch of patches.values()) {
     patch.kinds = patch.kinds.map((list, type) => {
       if (!list.length) return null;
       const data = new Float32Array(list.length * 7);
       list.forEach((t, i) => data.set([t.x, t.y, t.z, t.r, t.h, t.yaw, t.tint], i * 7));
-      const inst = buffer(gl, data);
+      const inst = keep(buffer(gl, data));
       const kind = { type, inst, count: list.length, vaos: [] };
       list.forEach((t, i) => slots.set(t, { inst, index: i }));
       return kind;
     });
+  }
+  }
+
+  // Banks of mist: a heap of soft puffs apiece, which stay where they are.
+  function buildMist() {
+    mist = [];
+    (world.map.clouds || []).forEach((c, i) => {
+      const R = rng(world.map.seed + 900 + i);
+      for (let k = 0; k < 46; k++) {
+        const a = R() * Math.PI * 2;
+        const d = Math.sqrt(R()) * c.r;
+        const x = c.x + Math.cos(a) * d;
+        const z = c.z + Math.sin(a) * d;
+        mist.push({
+          x, z, y: terrain.groundAt(x, z) + 8 + R() * 40, size: 34 + R() * 42, alpha: 0.16 + R() * 0.22,
+          shape: 5, phase: R() * 6.28, life: 1, t: 0, color: null,
+        });
+      }
+    });
+  }
+
+  function setWorld(next) {
+    if (next === world) return;
+    unload();
+    world = next;
+    terrain = world.terrain;
+    plane = planeFor(world.map.craft);
+    light = LIGHTS[world.map.light];
+    shadowX = unit(cross([0, 1, 0], light.sun));
+    shadowY = cross(light.sun, shadowX);
+    buildGround();
+    buildWoods();
+    props = world.props.map((p) => ({
+      ...p, source: p, matrix: chain(translation(p.x, p.y, p.z), rotationY(p.yaw), scaling(p.scale)),
+    }));
+    buildMist();
   }
 
   function treeVao(kind, lod) {
@@ -194,10 +270,6 @@ export function createRenderer(canvas, world) {
     }
   }
 
-  const props = world.props.map((p) => ({
-    ...p, source: p, matrix: chain(translation(p.x, p.y, p.z), rotationY(p.yaw), scaling(p.scale)),
-  }));
-
   // ---- particles ----
 
   const particleData = new Float32Array(MAX_PARTICLES * 6 * PARTICLE_FLOATS);
@@ -208,17 +280,20 @@ export function createRenderer(canvas, world) {
   gl.bindVertexArray(null);
   const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
 
-  function fillParticles(list) {
+  function fillParticles(list, camera) {
     let o = 0;
-    const n = Math.min(list.length, MAX_PARTICLES);
-    for (let i = 0; i < n; i++) {
-      const p = list[i];
-      const fade = Math.min(1, ((p.life - p.t) / p.life) * 2.2);
+    let n = 0;
+    const put = (p, alpha, color) => {
+      if (n >= MAX_PARTICLES) return;
+      // Fire and lamps make their own light; everything else takes the sky's.
       for (const [cx, cy] of CORNERS) {
-        particleData.set([p.x, p.y, p.z, cx, cy, p.size, p.alpha * fade, p.shape, p.phase, ...p.color], o);
+        particleData.set([p.x, p.y, p.z, cx, cy, p.size, alpha, p.shape + (p.glow ? 8 : 0), p.phase, ...color], o);
         o += PARTICLE_FLOATS;
       }
-    }
+      n++;
+    };
+    for (const p of mist) if (Math.abs(p.x - camera.pos[0]) < 1600 && Math.abs(p.z - camera.pos[2]) < 2200) put(p, p.alpha, light.mist);
+    for (const p of list) put(p, p.alpha * Math.min(1, ((p.life - p.t) / p.life) * 2.2), p.color);
     gl.bindBuffer(gl.ARRAY_BUFFER, particleBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, particleData, 0, o);
     return n * 6;
@@ -246,12 +321,14 @@ export function createRenderer(canvas, world) {
   }
 
   function render(frame) {
-    // things: [{ model, matrix }] for whatever else is about. hidePlane: you
-    // are looking out of it, not at it.
-    const { camera, state, basis: orient, effects, time, look, controls, things = [], hidePlane = false } = frame;
+    // things: [{ model, matrix }] for whatever else is about. beams: the same
+    // for searchlights, with an alpha. hidePlane: you are looking out of it,
+    // not at it. flare: something bright over the target at night.
+    const { camera, state, basis: orient, effects, time, look, controls, things = [], beams = [], hidePlane = false, flare = 0 } = frame;
+    const { craft } = plane;
     sizeTo(look.lines);
     const vp = viewProjection(camera);
-    const fog = FOG / look.haze;
+    const fog = light.fog / look.haze;
     const planePos = [state.x, state.y, state.z];
     const planeMatrix = placement(orient, planePos);
     const flex = 0.55 + Math.abs(state.roll) * 0.45 + state.jolt * Math.sin(time * 26) * 0.5 + Math.sin(time * 5.2) * 0.04;
@@ -273,10 +350,19 @@ export function createRenderer(canvas, world) {
       const u = p.u;
       if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, vp);
       if (u.uCam) gl.uniform3fv(u.uCam, camera.pos);
-      if (u.uSun) gl.uniform3fv(u.uSun, SUN);
+      if (u.uSun) gl.uniform3fv(u.uSun, light.sun);
       if (u.uPlane) gl.uniform3fv(u.uPlane, planePos);
-      if (u.uShadowX) gl.uniform3fv(u.uShadowX, SHADOW_X);
-      if (u.uShadowY) gl.uniform3fv(u.uShadowY, SHADOW_Y);
+      if (u.uShadowX) gl.uniform3fv(u.uShadowX, shadowX);
+      if (u.uShadowY) gl.uniform3fv(u.uShadowY, shadowY);
+      if (u.HORIZON) gl.uniform3fv(u.HORIZON, light.horizon);
+      if (u.MIDSKY) gl.uniform3fv(u.MIDSKY, light.midsky);
+      if (u.ZENITH) gl.uniform3fv(u.ZENITH, light.zenith);
+      if (u.SHADE) gl.uniform3fv(u.SHADE, light.shade);
+      if (u.uAmbientLow) gl.uniform3fv(u.uAmbientLow, light.ambientLow);
+      if (u.uAmbientHigh) gl.uniform3fv(u.uAmbientHigh, light.ambientHigh);
+      if (u.uSunlight) gl.uniform3fv(u.uSunlight, light.sunlight);
+      if (u.uGlowSky) gl.uniform3fv(u.uGlowSky, light.glow);
+      if (u.uFlare) gl.uniform1f(u.uFlare, flare);
       if (u.uFogDist) gl.uniform1f(u.uFogDist, fog);
       if (u.uTime) gl.uniform1f(u.uTime, time);
       if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 3);
@@ -284,10 +370,12 @@ export function createRenderer(canvas, world) {
 
     // Where every moving part of the aircraft is this frame.
     const hinge = (h, turn) => chain(planeMatrix, translation(...h), turn, translation(-h[0], -h[1], -h[2]));
+    // A swept surface turns about its own hinge line.
+    const swing = (part, angle, otherwise) => hinge(part.hinge, part.axis ? rotationAbout(part.axis, angle) : otherwise(angle));
     const solidParts = [{ mesh: plane.body, matrix: planeMatrix, flex }];
-    for (const a of plane.ailerons) solidParts.push({ mesh: a.mesh, matrix: hinge(a.hinge, rotationX(controls.x * a.side * 0.42)), flex });
-    for (const a of plane.elevators) solidParts.push({ mesh: a.mesh, matrix: hinge(a.hinge, rotationX(controls.y * 0.4)), flex: 0 });
-    solidParts.push({ mesh: plane.rudder.mesh, matrix: hinge(plane.rudder.hinge, rotationY(-controls.x * 0.25)), flex: 0 });
+    for (const a of plane.ailerons) solidParts.push({ mesh: a.mesh, matrix: swing(a, controls.x * a.side * 0.42, rotationX), flex });
+    for (const a of plane.elevators) solidParts.push({ mesh: a.mesh, matrix: swing(a, controls.y * 0.4, rotationX), flex: 0 });
+    solidParts.push({ mesh: plane.rudder.mesh, matrix: swing(plane.rudder, -controls.x * 0.25, rotationY), flex: 0 });
 
     const wedged = effects.wedged;
     if (wedged) {
@@ -296,7 +384,7 @@ export function createRenderer(canvas, world) {
       const wobble = Math.sin(time * 17) * 0.08;
       solidParts.push({
         mesh: treeModels[wedged.type][0],
-        matrix: chain(planeMatrix, translation(x, 0.3 + Math.abs(x) * 0.065, 7), rotationZ(-Math.sign(x) * 0.35 + wobble), rotationX(-1.75 + wobble), scaling(wedged.h * 0.24, wedged.h, wedged.h * 0.24)),
+        matrix: chain(planeMatrix, translation(x, ...craft.wedge(x)), rotationZ(-Math.sign(x) * 0.35 + wobble), rotationX(-1.75 + wobble), scaling(wedged.h * 0.24, wedged.h, wedged.h * 0.24)),
         flex: 0,
       });
     }
@@ -334,6 +422,15 @@ export function createRenderer(canvas, world) {
     gl.bindTexture(gl.TEXTURE_2D, shadowTarget.color);
 
     common(programs.sky);
+    const sky = programs.sky.u;
+    gl.uniform3fv(sky.uHalo, light.halo);
+    gl.uniform3fv(sky.uDisc, light.disc);
+    gl.uniform3fv(sky.uCloudLit, light.cloudLit);
+    gl.uniform3fv(sky.uCloudDark, light.cloudDark);
+    gl.uniform3fv(sky.uMountain, light.mountain);
+    gl.uniform1f(sky.uDiscSize, light.discSize);
+    gl.uniform1f(sky.uCover, light.cloudCover);
+    gl.uniform1f(sky.uStars, light.stars);
     gl.uniform3fv(programs.sky.u.uRight, camera.r);
     gl.uniform3fv(programs.sky.u.uUp, camera.u);
     gl.uniform3fv(programs.sky.u.uFwd, camera.f);
@@ -364,7 +461,7 @@ export function createRenderer(canvas, world) {
 
     // Heads turn: pilots toward the turn, gunners toward whatever just happened.
     gl.uniform1f(m.u.uShine, 0.2);
-    if (!hidePlane) b50.heads.forEach((h, i) => {
+    if (!hidePlane) plane.heads.forEach((h, i) => {
       let turn = Math.sin(time * 0.7 + i * 2.1) * 0.35;
       let nod = 0;
       if (h.watch === 'pilot') turn = state.roll * 0.9 + Math.sin(time * 0.9 + i * 3) * 0.2;
@@ -376,11 +473,10 @@ export function createRenderer(canvas, world) {
     });
 
     gl.uniform1f(m.u.uShine, 0.4);
-    if (!hidePlane) ENGINE_X.forEach((x, i) => {
+    if (!hidePlane) plane.props.forEach(([x, py, pz], i) => {
       const alive = state.engines[i];
       const spin = alive ? time * (21 + i * 0.6 + state.throttle * 9) : i + time * 1.4;
-      const y = PROP_Y(x) + flex * (x / 21.5) ** 2;
-      draw(plane.prop, chain(planeMatrix, translation(x, y, PROP_Z), rotationZ(spin)));
+      draw(plane.prop, chain(planeMatrix, translation(x, py + flex * (x / 21.5) ** 2, pz), rotationZ(spin)));
     });
 
     // Ground models.
@@ -463,21 +559,39 @@ export function createRenderer(canvas, world) {
     if (!hidePlane) draw(plane.glass, planeMatrix, flex);
     gl.uniform1f(m.u.uShine, 0);
     gl.uniform1f(m.u.uAlpha, 0.2);
-    if (!hidePlane) ENGINE_X.forEach((x, i) => {
+    if (!hidePlane) plane.props.forEach(([x, py, pz], i) => {
       if (!state.engines[i]) return;
-      const y = PROP_Y(x) + flex * (x / 21.5) ** 2;
-      draw(plane.disc, chain(planeMatrix, translation(x, y, PROP_Z), rotationZ(time * 3 + i)));
+      draw(plane.disc, chain(planeMatrix, translation(x, py + flex * (x / 21.5) ** 2, pz), rotationZ(time * 3 + i)));
     });
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
-    const count = fillParticles(effects.particles);
+    const count = fillParticles(effects.particles, camera);
     if (count) {
       common(programs.particle);
       gl.uniform3fv(programs.particle.u.uRight, camera.r);
       gl.uniform3fv(programs.particle.u.uUp, camera.u);
+      gl.uniform3fv(programs.particle.u.uTint, light.tint);
       gl.bindVertexArray(particleVao);
       gl.drawArrays(gl.TRIANGLES, 0, count);
+    }
+
+    // Searchlight beams: added on top, without hiding anything.
+    if (beams.length) {
+      const b = programs.beam;
+      common(b);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      gl.depthMask(false);
+      gl.uniform3f(b.u.uColor, 0.82, 0.88, 1);
+      for (const beam of beams) {
+        gl.uniformMatrix4fv(b.u.uModel, false, beam.matrix);
+        gl.uniform1f(b.u.uAlpha, beam.alpha);
+        gl.bindVertexArray(groundModels.beam.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, groundModels.beam.count);
+      }
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
     }
 
     // 3. Fewer colours, hard pixels.
@@ -496,7 +610,7 @@ export function createRenderer(canvas, world) {
 
     return {
       width: scene.width, height: scene.height, trees: drawnTrees, props: drawnProps, chunks: drawnChunks,
-      triangles: Math.round(treeTris + drawnChunks * (indices.length / 3) + planeTriangles),
+      triangles: Math.round(treeTris + drawnChunks * (indices.length / 3) + plane.triangles),
     };
   }
 
@@ -511,5 +625,11 @@ export function createRenderer(canvas, world) {
     return n;
   }
 
-  return { render, syncTrees, gl, planeTriangles, shadowCoverage };
+  setWorld(firstWorld);
+  return {
+    render, syncTrees, setWorld, gl, shadowCoverage,
+    get planeTriangles() {
+      return plane.triangles;
+    },
+  };
 }

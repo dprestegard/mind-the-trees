@@ -57,7 +57,8 @@ const lines = [
   ...lists(chatter.LATE).map((t) => ['gunner', t]),
   ...lists(chatter.SIGHT).map((t) => ['bombardier', t]),
   ...[...chatter.POMIDOROV, ...chatter.POMIDOROV_WALTZ, ...chatter.POMIDOROV_SILO].map((t) => ['pomidorov', t]),
-  ...Object.entries(chatter.WING).flatMap(([who, list]) => list.map((t) => [who === 'ready' ? 'jammer' : who, t])),
+  ...Object.entries(chatter.WING).flatMap(([who, list]) => list.map((t) => [who === 'ready' || who === 'standby' ? 'jammer' : who, t])),
+  ...Object.keys(chatter.CALLS).flatMap((kind) => chatter.callLines(kind === 'several' ? ['flak', 's75'] : [kind], 'right').map((t) => ['navigator', t])),
   ...Object.keys(CAST).map((who) => [who, 'Testing, testing. One, two.']),
 ];
 let voices = 0;

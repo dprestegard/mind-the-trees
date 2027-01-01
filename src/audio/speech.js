@@ -13,6 +13,8 @@ export const CAST = {
   hunter: { pitch: 150, sway: 0.12, syllable: 0.08, mouth: [700, 1550], radio: 3400 },
   decoy: { pitch: 232, sway: 0.24, syllable: 0.11, mouth: [580, 1900], radio: 3000 },
   bunting: { pitch: 118, sway: 0.18, syllable: 0.12, mouth: [560, 1000], radio: 4200 },
+  fighter: { pitch: 126, sway: 0.3, syllable: 0.074, mouth: [720, 1400], radio: 3600 },
+  duster: { pitch: 188, sway: 0.38, syllable: 0.16, mouth: [500, 1300], radio: 1900 },
 };
 
 // One line of mumble. tight: 0 is calm; each step up is higher, quicker and

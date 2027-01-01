@@ -21,7 +21,7 @@ export function createSight(silos, { seed = 1, flak = 1 } = {}) {
   const R = rng(seed * 17 + 11);
 
   const state = {
-    index: 0, count: silos.length, t: 0, done: false,
+    style: 'sight', index: 0, count: silos.length, t: 0, done: false,
     x: 0, z: 0, vx: 0, vz: 0,       // where the cross is on the ground
     wind: [0, 0], shake: 0,
     bomb: null,                     // { t, x, z }

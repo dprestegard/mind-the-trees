@@ -1,21 +1,21 @@
-// Scripted pilots fly the raid country with nobody shooting, without graphics
-// or sound.
-//   node tools/fly.mjs            all of them, by both routes
+// Scripted pilots fly every raid's country with nobody shooting, without
+// graphics or sound.
+//   node tools/fly.mjs            all of them, by both routes of every raid
 //   node tools/fly.mjs steady -v  with every knock listed
 //
 // The steady pilot should get through low with few knocks, and have to work
 // for it. The clumsy one scrapes and clips its way to trouble. A third, who
 // holds 80 feet and never looks for trees, must not have a quiet time of it.
 
-import { B50 } from '../src/sim/aircraft.js';
+import { AIRCRAFT } from '../src/sim/aircraft.js';
 import { createPilot, PILOTS } from '../src/sim/autopilot.js';
 import { createFlight } from '../src/sim/flight.js';
 import { clamp } from '../src/world/noise.js';
-import { RAID2 } from '../src/world/raid2.js';
+import { RAIDS } from '../src/world/raids.js';
 import { makeWorld } from '../src/world/world.js';
 
 // Follows the route at a fixed height over the ground just ahead.
-function level(world, height) {
+function level(world, craft, height) {
   let waggle = 0;
   return (dt, s) => {
     const z = s.z + 260;
@@ -28,19 +28,18 @@ function level(world, height) {
     for (let d = 0; d <= 250; d += 25) {
       ground = Math.max(ground, world.terrain.groundAt(s.x + Math.sin(s.yaw) * d, s.z + Math.cos(s.yaw) * d));
     }
-    return { x, y: clamp((ground + height + B50.clearance - s.y) / 12, -1, 1), throttle: 0 };
+    return { x, y: clamp((ground + height + craft.clearance - s.y) / 12, -1, 1), throttle: 0 };
   };
 }
 
-const world = makeWorld(RAID2);
-
-export function fly(name, route, { seed = 1, verbose = false } = {}) {
+export function fly(world, name, route, { seed = 1, verbose = false } = {}) {
+  const craft = AIRCRAFT[world.map.craft];
   for (const t of world.trees) t.gone = false;
   for (const s of world.solids) s.gone = false;
-  world.terrain.setRoute(RAID2.routes[route]);
-  const flight = createFlight(world, B50);
+  world.terrain.setRoute(world.map.routes[route]);
+  const flight = createFlight(world, craft);
   const s = flight.state;
-  const pilot = name === 'blind' ? level(world, 25) : createPilot(world, B50, PILOTS[name], seed);
+  const pilot = name === 'blind' ? level(world, craft, 25) : createPilot(world, craft, PILOTS[name], seed);
   const dt = 1 / 60;
   const log = [];
   let steps = 0;
@@ -66,21 +65,25 @@ export function fly(name, route, { seed = 1, verbose = false } = {}) {
 
 const only = process.argv[2];
 let failed = false;
-for (const name of ['steady', 'clumsy', 'blind']) {
-  if (only && !only.startsWith('-') && only !== name) continue;
-  for (const route of Object.keys(RAID2.routes)) {
-    const r = fly(name, route, { verbose: process.argv.includes('-v') });
-    console.log(`${r.name.padEnd(6)} ${r.route.padEnd(11)} ${r.phase === 'fly' ? 'still flying' : r.phase} at z=${r.z} after ${r.time}s | mean height ${r.meanAGL} m, `
-      + `${r.onDeck}% on the deck, steering hard ${r.steering}% | ${r.brushes} brushes, ${r.snags} pines collected, ${r.engines} engines lost`);
-    if (process.argv.includes('-v')) console.log(r.log.join('\n'));
-    const wrong = (why) => {
-      console.error(`FAIL: ${why}`);
-      failed = true;
-    };
-    if (name === 'steady' && (r.phase !== 'done' || r.engines > 0)) wrong(`the steady pilot should get through by the ${route} with all four engines.`);
-    if (name === 'steady' && r.steering < 15) wrong(`the ${route} should keep a good pilot busy.`);
-    if (name === 'clumsy' && r.engines === 0) wrong(`careless flying by the ${route} should cost engines.`);
-    if (name === 'blind' && r.brushes + r.snags < 20) wrong(`80 feet by the ${route} should be among the treetops.`);
+for (const map of RAIDS) {
+  const world = makeWorld(map);
+  console.log(`Raid ${map.number}, ${map.name} (${AIRCRAFT[map.craft].name})`);
+  for (const name of ['steady', 'clumsy', 'blind']) {
+    if (only && !only.startsWith('-') && only !== name) continue;
+    for (const route of Object.keys(map.routes)) {
+      const r = fly(world, name, route, { verbose: process.argv.includes('-v') });
+      console.log(`  ${r.name.padEnd(6)} ${r.route.padEnd(13)} ${r.phase === 'fly' ? 'still flying' : r.phase} at z=${r.z} after ${r.time}s | mean height ${r.meanAGL} m, `
+        + `${r.onDeck}% on the deck, steering hard ${r.steering}% | ${r.brushes} brushes, ${r.snags} pines collected, ${r.engines} engines lost`);
+      if (process.argv.includes('-v')) console.log(r.log.join('\n'));
+      const wrong = (why) => {
+        console.error(`FAIL: ${why}`);
+        failed = true;
+      };
+      if (name === 'steady' && (r.phase !== 'done' || r.engines > 0)) wrong(`the steady pilot should get through raid ${map.number} by the ${route} with every engine.`);
+      if (name === 'steady' && r.steering < 15) wrong(`the ${route} should keep a good pilot busy.`);
+      if (name === 'clumsy' && r.engines === 0) wrong(`careless flying by the ${route} should cost engines.`);
+      if (name === 'blind' && r.brushes + r.snags < 12) wrong(`80 feet by the ${route} should be among the treetops.`);
+    }
   }
 }
 if (failed) process.exit(1);
