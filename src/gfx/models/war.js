@@ -195,6 +195,18 @@ function silo() {
   return m;
 }
 
+// The front door of a silo, for those arriving low: a concrete porch, standing
+// open, facing -z.
+function door() {
+  const m = mesh();
+  box(m, 0, 4, 3, 15, 8, 6, CON);
+  box(m, 0, 3, -0.15, 8, 6, 0.3, BK);
+  for (const s of [-1, 1]) box(m, s * 5, 3.2, -0.3, 2, 6.4, 0.4, YL);
+  box(m, 0, 6.8, -0.3, 12, 1.4, 0.4, YL);
+  for (let i = -2; i <= 2; i++) box(m, i * 2.4, 6.8, -0.55, 1.1, 1.4, 0.1, DK);
+  return m;
+}
+
 // Half a lid, the side that slides toward +x.
 function lid() {
   const m = mesh();
@@ -231,10 +243,96 @@ function bomb() {
   return m;
 }
 
+// The short pole: a stubby two-stage thing on a twin rail.
+function s125() {
+  const m = mesh();
+  tube(m, 0, 0, [[-3.6, 0.01, BK], [-3.4, 0.36, DK], [-3.6, 0.5, DK], [-3.2, 0.55, ST], [-1.2, 0.55, ST], [-0.9, 0.36, WH], [1.6, 0.36, WH], [1.9, 0.38, RED], [2.2, 0.36, WH], [3.2, 0.22, DK], [3.9, 0.01]], ST, 10);
+  fins(m, 0, [[0.5, -2.2, -3.4, 0.16], [1.5, -2.9, -3.5, 0.08]], RED, [160, 38, 32]);
+  fins(m, 0, [[0.32, 0.4, -0.7, 0.1], [0.9, -0.2, -0.7, 0.06]], DK);
+  return m;
+}
+
+function s125Launcher(loaded) {
+  const m = mesh();
+  tube(m, 0, 0, [[0, 2.4, DG], [0.5, 2.3, DG], [0.6, 1.4, G], [2.2, 1.1, G], [2.2, 0.01]], G, 12, true);
+  for (let i = 0; i < 4; i++) {
+    const a = PI / 4 + (i * PI) / 2;
+    beam(m, [cos(a) * 1.8, 0.6, sin(a) * 1.8], [cos(a) * 3.6, 0.35, sin(a) * 3.6], 0.5, G);
+  }
+  const from = m.data.length;
+  beam(m, [-2.1, 0, -0.4], [2.1, 0, -0.4], 0.45, DG);
+  for (const s of [-1, 1]) {
+    beam(m, [s * 1.5, 0.1, -3.4], [s * 1.5, 0.1, 2.6], 0.26, G);
+    if (loaded) {
+      const missile = s125();
+      const at = m.data.length;
+      m.data.push(...missile.data);
+      transform(m, at, (x, y, z) => [x + s * 1.5, y + 0.75, z], (x, y, z) => [x, y, z]);
+    }
+  }
+  const c = cos(-0.5);
+  const s = sin(-0.5);
+  const lift = (x, y, z) => [x, y * c - z * s, y * s + z * c];
+  transform(m, from, (x, y, z) => {
+    const p = lift(x, y, z);
+    return [p[0], p[1] + 3, p[2]];
+  }, lift);
+  return m;
+}
+
+// Its radar: a van with a stack of tilted troughs.
+function lowRadar() {
+  const m = mesh();
+  van(m);
+  tube(m, 0, 0.3, [[4.6, 0.9, DG], [6.6, 0.6, G], [6.6, 0.01]], G, 10, true);
+  for (let i = 0; i < 3; i++) {
+    const y = 7 + i * 1.3;
+    box(m, 0, y, 0.4, 5.6 - i * 0.8, 0.5, 0.9, ST);
+    box(m, 0, y, 0.9, 5.4 - i * 0.8, 0.32, 0.14, DK);
+  }
+  for (const s of [-1, 1]) beam(m, [s * 1.4, 6.6, 0.2], [s * 1.4, 9.8, 0.2], 0.22, DG);
+  return m;
+}
+
+// A searchlight on a trailer. The barrel is drawn apart so that it can point.
+function lampStand() {
+  const m = mesh();
+  box(m, 0, 0.9, 0, 3.6, 0.6, 4.4, DK);
+  for (const s of [-1, 1]) {
+    beam(m, [s * 1.9, 0.6, 0], [s * 2.3, 0.6, 0], 1.3, BK);
+    beam(m, [s * 1.7, 1.2, 0], [s * 1.7, 3.6, 0], 0.4, G);
+  }
+  tube(m, 0, 0, [[1.2, 1.3, DG], [1.6, 1.1, G], [1.6, 0.01]], G, 10, true);
+  man(m, -2.6, 0, 1.2, [90, 104, 76]);
+  return m;
+}
+
+function lampDrum() {
+  const m = mesh();
+  tube(m, 0, 0, [[-1.4, 0.01, DG], [-1.3, 1.1, DG], [-0.9, 1.5, G], [1.1, 1.55, G], [1.1, 1.7, LG], [1.35, 1.7, LG], [1.35, 1.45, [255, 250, 220]], [1.25, 0.01, [255, 250, 220]]], G, 16);
+  for (const s of [-1, 1]) beam(m, [s * 1.5, 0, 0], [s * 1.85, 0, 0], 0.5, DK);
+  return m;
+}
+
+// The beam: an open cone one metre long and one across the mouth, from the
+// lamp along +z. It is drawn as light, so only its colour matters.
+function beamCone() {
+  const m = mesh();
+  const n = 14;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 2 * PI;
+    const b = ((i + 1) / n) * 2 * PI;
+    quad(m, [cos(a) * 0.012, sin(a) * 0.012, 0], [cos(b) * 0.012, sin(b) * 0.012, 0], [cos(b), sin(b), 1], [cos(a), sin(a), 1], [255, 246, 208], [cos(a), sin(a), 0]);
+  }
+  return m;
+}
+
 export function makeWarModels() {
   const models = {
     missile: s75(), launcher: launcher(true), rail: launcher(false), fanRadar: fanRadar(), bigRadar: bigRadar(),
-    flak: flakGun(), silo: silo(), lid: lid(), rocket: rocket(), bomb: bomb(), underwear: underwear(),
+    flak: flakGun(), silo: silo(), lid: lid(), door: door(), rocket: rocket(), bomb: bomb(), underwear: underwear(),
+    s125: s125(), s125Launcher: s125Launcher(true), s125Rail: s125Launcher(false), lowRadar: lowRadar(),
+    lampStand: lampStand(), lampDrum: lampDrum(), beam: beamCone(),
   };
   for (const m of Object.values(models)) {
     // Everything here is painted flat.

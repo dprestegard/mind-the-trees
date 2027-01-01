@@ -166,13 +166,15 @@ export function createSightView(canvas) {
   // Take a frame from the game's canvas, just after it has been drawn.
   function grab(dt, source, sight) {
     grabWait -= dt;
-    const falling = sight.bomb && sight.bomb.t > FALL * 0.45;
-    const after = sight.result && sight.bomb && (replaying(sight) || sight.result === 'miss');
+    // On a run that was flown, the film is what the bomb camera saw.
+    const flown = sight.style !== 'sight';
+    const falling = !flown && sight.bomb && sight.bomb.t > FALL * 0.45;
+    const after = flown ? replaying(sight) : sight.result && sight.bomb && (replaying(sight) || sight.result === 'miss');
     if ((!falling && !after) || grabWait > 0) return;
     grabWait = 0.16;
     let reel = film[film.length - 1];
     if (!reel || reel.silo !== sight.index) {
-      reel = { silo: sight.index, frames: [] };
+      reel = { silo: sight.index, row: sight.style === 'string', frames: [] };
       film.push(reel);
     }
     reel.result = sight.result || null;

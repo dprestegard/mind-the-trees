@@ -48,6 +48,19 @@ export function rotationZ(a) {
   return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 }
 
+// Turning about any line through the origin; `u` must be of length one.
+export function rotationAbout([x, y, z], a) {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const t = 1 - c;
+  return new Float32Array([
+    t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0,
+    t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0,
+    t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0,
+    0, 0, 0, 1,
+  ]);
+}
+
 // From an orientation {r, u, f} and a position.
 export function placement({ r, u, f }, p) {
   return new Float32Array([r[0], r[1], r[2], 0, u[0], u[1], u[2], 0, f[0], f[1], f[2], 0, p[0], p[1], p[2], 1]);

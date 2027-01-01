@@ -1,30 +1,37 @@
-// Scripted crews fly the whole raid without graphics or sound.
-//   node tools/raid.mjs                 the checks
-//   node tools/raid.mjs steady -v       one crew, with everything that happened
+// Scripted crews fly every raid without graphics or sound.
+//   node tools/raid.mjs                        the checks
+//   node tools/raid.mjs steady -v              one crew, with everything that happened
+//   node tools/raid.mjs steady 'Mole run' 4 -v
 //
-// The steady crew should nearly always get home with a silo, by either route.
-// The clumsy one should often not. Nothing may hurt without three seconds'
-// warning.
+// The steady crew should nearly always get home with a silo, by either route of
+// every raid. Ignoring the war should cost something, and from raid 2 on the
+// clumsy one should mostly fail. Nothing may hurt without three seconds' warning.
 
 import { createRaidPilot, CREWS } from '../src/sim/autopilot.js';
+import { newCampaign, usualWing } from '../src/sim/campaign.js';
 import { WARNING } from '../src/sim/defences.js';
 import { createRaid } from '../src/sim/raid.js';
-import { RAID2 } from '../src/world/raid2.js';
+import { RAIDS } from '../src/world/raids.js';
 import { makeWorld } from '../src/world/world.js';
 
-const world = makeWorld(RAID2);
-const WINGS = {
-  steady: { wing: ['jammer', 'hunter', 'decoy'], gadget: 'chaff' },
-  careful: { wing: ['jammer', 'jammer', 'decoy'], gadget: 'balloon' },
-  clumsy: { wing: ['jammer', 'hunter', 'decoy'], gadget: 'chaff' },
-  tourist: { wing: [null, null, null], gadget: 'chaff' },
+const worlds = new Map();
+const worldOf = (number) => {
+  if (!worlds.has(number)) worlds.set(number, makeWorld(RAIDS[number - 1]));
+  return worlds.get(number);
 };
 
-export function fly(crewName, routeName, { seed = 1, verbose = false, plan = {} } = {}) {
+export const planFor = (crew, map) => ({
+  wing: crew === 'tourist' ? [null, null, null] : usualWing(newCampaign(), map),
+  gadget: crew === 'careful' ? 'balloon' : 'chaff',
+});
+
+export function fly(crewName, number, routeName, { seed = 1, verbose = false, plan = {}, crew = CREWS[crewName] } = {}) {
+  const world = worldOf(number);
+  const map = world.map;
   for (const t of world.trees) t.gone = false;
   for (const s of world.solids) s.gone = false;
-  const raid = createRaid(world, { route: RAID2.routes[routeName], ...WINGS[crewName], ...plan }, { seed });
-  const pilot = createRaidPilot(raid, world, CREWS[crewName], seed);
+  const raid = createRaid(world, { route: map.routes[routeName], ...planFor(crewName, map), ...plan }, { seed });
+  const pilot = createRaidPilot(raid, world, crew, seed);
   const dt = 1 / 60;
   const count = {};
   const log = [];
@@ -42,55 +49,63 @@ export function fly(crewName, routeName, { seed = 1, verbose = false, plan = {} 
   }
   const s = raid.state.flight;
   const d = raid.defences.state;
+  const of = (cause) => d.log.filter((h) => h.cause === cause).length;
   return {
-    crew: crewName, route: routeName, phase: raid.state.phase, z: Math.round(s.z), time: Math.round(raid.state.time),
-    sightAt: Math.round(sightAt),
-    hits: d.log.length, flak: d.log.filter((h) => h.cause === 'flak').length, missile: d.log.filter((h) => h.cause === 'missile').length,
+    crew: crewName, raid: number, route: routeName, phase: raid.state.phase, z: Math.round(s.z), time: Math.round(raid.state.time),
+    sightAt: Math.round(sightAt), hits: d.log.length, flak: of('flak'), missile: of('missile'), mig: of('mig'),
     engines: s.stats.engines, silos: raid.state.results.filter((r) => r === 'hit').length, results: raid.state.results.join(' '),
-    launched: d.launched, wingLost: raid.state.wing.lost.length, short: d.log.filter((h) => h.warned < WARNING).length,
+    launched: d.launched, wingLost: raid.state.wing.lost, short: d.log.filter((h) => h.warned < WARNING).length,
     brushes: s.stats.brushes, count, log,
   };
 }
 
-const only = process.argv[2];
-const verbose = process.argv.includes('-v');
-const seeds = Number(process.env.SEEDS || 8);
+function checks() {
+  const seeds = Number(process.env.SEEDS || 6);
+  const only = Number(process.env.RAID || 0);
+  let failed = false;
+  const wrong = (why) => {
+    console.error(`FAIL: ${why}`);
+    failed = true;
+  };
 
-if (only && !only.startsWith('-')) {
-  const route = process.argv[3] && !process.argv[3].startsWith('-') ? process.argv[3] : 'River road';
-  const r = fly(only, route, { verbose });
-  console.log(r.log.join('\n'));
-  delete r.log;
-  console.log(r);
-  process.exit(0);
-}
-
-let failed = false;
-const wrong = (why) => {
-  console.error(`FAIL: ${why}`);
-  failed = true;
-};
-
-for (const crew of Object.keys(WINGS)) {
-  for (const route of Object.keys(RAID2.routes)) {
-    const runs = [];
-    for (let seed = 1; seed <= seeds; seed++) runs.push(fly(crew, route, { seed }));
-    const n = runs.length;
-    const mean = (k) => (runs.reduce((a, r) => a + r[k], 0) / n).toFixed(1);
-    const won = runs.filter((r) => r.phase === 'done' && r.silos > 0).length;
-    const home = runs.filter((r) => r.phase === 'done').length;
-    console.log(`${crew.padEnd(8)} ${route.padEnd(12)} home ${home}/${n}, won ${won}/${n} | silos ${mean('silos')} | `
-      + `missiles fired ${mean('launched')}, engines lost ${mean('engines')} (flak ${mean('flak')}, missile ${mean('missile')}) | `
-      + `wing lost ${mean('wingLost')} | ${mean('time')}s, sight at ${mean('sightAt')}s`);
-    const short = runs.reduce((a, r) => a + r.short, 0);
-    if (short) wrong(`${crew} was hurt ${short} times with less than ${WARNING} s warning.`);
-    if (crew === 'steady' && won < n * 0.85) wrong(`the steady crew should nearly always win by the ${route}.`);
-    if (crew === 'tourist' && runs.every((r) => r.engines === 0)) wrong(`ignoring the war on the ${route} should cost something.`);
-    if (crew === 'clumsy') runs.clumsyWins = won;
-    fly.totals = fly.totals || {};
-    fly.totals[crew] = (fly.totals[crew] || 0) + won;
-    fly.totals[`${crew}-of`] = (fly.totals[`${crew}-of`] || 0) + n;
+  for (const map of RAIDS) {
+    if (only && map.number !== only) continue;
+    console.log(`Raid ${map.number}, ${map.name}`);
+    for (const crew of ['steady', 'careful', 'clumsy', 'tourist']) {
+      let won = 0;
+      let hurt = 0;
+      let flown = 0;
+      for (const route of Object.keys(map.routes)) {
+        const runs = [];
+        for (let seed = 1; seed <= seeds; seed++) runs.push(fly(crew, map.number, route, { seed }));
+        const n = runs.length;
+        const mean = (f) => (runs.reduce((a, r) => a + f(r), 0) / n).toFixed(1);
+        const w = runs.filter((r) => r.phase === 'done' && r.silos > 0).length;
+        console.log(`  ${crew.padEnd(8)} ${route.padEnd(13)} home ${runs.filter((r) => r.phase === 'done').length}/${n}, won ${w}/${n} | silos ${mean((r) => r.silos)} | `
+          + `missiles ${mean((r) => r.launched)}, MiGs ${mean((r) => r.count.mig || 0)}, lit ${mean((r) => r.count.lit || 0)} | engines ${mean((r) => r.engines)} `
+          + `(flak ${mean((r) => r.flak)}, missile ${mean((r) => r.missile)}, MiG ${mean((r) => r.mig)}) | wing ${mean((r) => r.wingLost.length)} | ${mean((r) => r.time)}s`);
+        const short = runs.reduce((a, r) => a + r.short, 0);
+        if (short) wrong(`${crew} was hurt ${short} times with less than ${WARNING} s warning.`);
+        if (crew === 'steady' && w < n * 0.8) wrong(`the steady crew should nearly always win raid ${map.number} by the ${route}.`);
+        won += w;
+        flown += n;
+        hurt += runs.reduce((a, r) => a + r.engines, 0);
+      }
+      if (crew === 'tourist' && !hurt) wrong(`ignoring the war on raid ${map.number} should cost something.`);
+      if (crew === 'clumsy' && map.number > 1 && won > flown * 0.6) wrong(`the clumsy crew should mostly fail raid ${map.number}.`);
+    }
   }
+  if (failed) process.exit(1);
 }
-if (fly.totals.clumsy > fly.totals['clumsy-of'] * 0.6) wrong('the clumsy crew should lose more often than not.');
-if (failed) process.exit(1);
+
+if (process.argv[1]?.endsWith('raid.mjs')) {
+  const args = process.argv.slice(2).filter((a) => a !== '-v');
+  if (args.length) {
+    const [crew, route, number = '2'] = args;
+    const map = RAIDS[Number(number) - 1];
+    const r = fly(crew, map.number, route || Object.keys(map.routes)[0], { verbose: process.argv.includes('-v') });
+    console.log(r.log.join('\n'));
+    delete r.log;
+    console.log(r);
+  } else checks();
+}

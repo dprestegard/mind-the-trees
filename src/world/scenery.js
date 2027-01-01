@@ -20,7 +20,7 @@ export function makeScenery(map, terrain) {
   const cows = [];
   const flocks = [];
   const villages = map.villages.map((v) => ({ ...v }));
-  const sites = [...map.radars, ...map.sams, ...map.flak, ...map.silos];
+  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos];
   const EDGE = map.east - 500;       // past here it is only mountain
   const END = map.finish + 1500;
 

@@ -4,12 +4,14 @@
 // The crew keep it short: no line is said twice in a flight, and small talk
 // waits for a quiet spell.
 
+import { radarFloor, UNSEEN_BELOW } from '../sim/defences.js';
 import {
-  LATE, LINES, MIND, POMIDOROV, POMIDOROV_SILO, POMIDOROV_WALTZ, SIGHT, SPEAKERS, WING,
+  callLines, LATE, LINES, MIND, POMIDOROV, POMIDOROV_NIGHT, POMIDOROV_SILO, POMIDOROV_STORM, POMIDOROV_WALTZ, SIGHT, SPEAKERS, WING,
 } from '../text/chatter.js';
 
 const URGENT = 3;        // damage, warnings and endings: said whatever else is going on
 const QUIET = 16;        // seconds of silence before anything that can wait
+const BREATH = 3;        // and between one passing remark of the navigator's and the last
 const SAME_AGAIN = 45;   // and before another line on the same subject
 const NAG_AGAIN = 30;    // the navigator's trees are the running gag
 
@@ -23,6 +25,12 @@ export function createRadio(element, speak) {
   let said;          // every line used this flight
   let subjects;      // when each list was last used
   let buzzed;        // villages already flown over
+  let night;
+  let style;         // how this raid is bombed
+  let grumbles = POMIDOROV;
+  let turns;         // calls made of each sort, so the wording moves on
+  let known;         // sites already called by name
+  const calls = new Set();   // every call ever worded, for whoever counts chatter
 
   function reset() {
     now = null;
@@ -32,6 +40,8 @@ export function createRadio(element, speak) {
     said = new Set();
     subjects = new Map();
     buzzed = new Set();
+    turns = new Map();
+    known = new Set();
     element.hidden = true;
   }
   reset();
@@ -53,6 +63,8 @@ export function createRadio(element, speak) {
     const gap = list === MIND ? NAG_AGAIN : priority < 2 ? SAME_AGAIN : 0;
     if (clock - (subjects.get(list) ?? -Infinity) < gap) return false;
     if (priority < 2 && clock - silentSince < QUIET) return false;
+    // A busy night must not turn into a running commentary.
+    if (priority === 2 && who === 'navigator' && list !== MIND && clock - silentSince < BREATH) return false;
     const n = list.findIndex((text) => !said.has(text));
     if (n < 0) return false;
     subjects.set(list, clock);
@@ -69,10 +81,25 @@ export function createRadio(element, speak) {
   }
   const gunner = (kind, delay) => later('gunner', LATE[kind], delay);
 
+  // What is coming. It waits its turn rather than be lost.
+  function call(e) {
+    const sort = e.kinds.length > 1 ? 'several' : e.kinds[0];
+    const turn = turns.get(sort) || 0;
+    turns.set(sort, turn + 1);
+    const lines = callLines(e.kinds, e.side, turn);
+    for (const line of lines) calls.add(line);
+    e.sites.forEach((id, i) => e.kinds[i] !== 'unknown' && known.add(id));
+    if (!say('navigator', lines, 2)) later('navigator', lines, 0, 2);
+  }
+
   return {
     reset,
-    takeoff() {
-      navigator(LINES.takeoff, URGENT);
+    calls,
+    // map: which raid this is, for the first remark and the neighbour's mood.
+    takeoff(map = {}) {
+      night = !!map.night;
+      grumbles = map.night ? POMIDOROV_NIGHT : map.light === 'storm' ? POMIDOROV_STORM : POMIDOROV;
+      navigator(LINES[`takeoff${map.number}`] || LINES.takeoff, URGENT);
     },
     // Something the rules say happened.
     hear(e, state) {
@@ -92,7 +119,7 @@ export function createRadio(element, speak) {
           break;
         case 'hit': {
           // One line for the damage: about what did it, or else the engine.
-          const about = { ground: LINES.ground, building: LINES.building, flak: LINES.flakhit, missile: LINES.missilehit }[e.cause];
+          const about = { ground: LINES.ground, building: LINES.building, flak: LINES.flakhit, missile: LINES.missilehit, mig: LINES.mighit }[e.cause];
           if (!about || !navigator(about, URGENT)) navigator(LINES.engine, URGENT);
           gunner('hit', 9);
           break;
@@ -123,8 +150,28 @@ export function createRadio(element, speak) {
           navigator(LINES.lock, 2);
           break;
         case 'launch':
-          navigator(LINES.launch, URGENT);
+          navigator(e.kind === 's125' ? LINES.shortpole : LINES.launch, URGENT);
           gunner('missile', 9);
+          break;
+        case 'lit':
+          navigator(LINES.lit, URGENT);
+          gunner('light', 8);
+          break;
+        case 'dark':
+          navigator(LINES.dark, 2);
+          break;
+        case 'mig':
+          navigator(e.friend ? LINES.migfriend : LINES.mig, URGENT);
+          break;
+        case 'migmiss':
+          navigator(LINES.migmiss, 2);
+          gunner('mig', 5);
+          break;
+        case 'miglost':
+          navigator(e.why === 'cloud' ? LINES.migcloud : LINES.miglow, 2);
+          break;
+        case 'migchased':
+          navigator(LINES.migchased, 2);
           break;
         case 'lost':
           navigator(e.why === 'chaff' ? LINES.lostChaff : e.why === 'hill' ? LINES.lostHill : LINES.lostLow, 2);
@@ -132,8 +179,12 @@ export function createRadio(element, speak) {
         case 'airburst':
           if (e.missile && !e.missile.lost) navigator(LINES.airburst);
           break;
+        case 'ahead':
+          call(e);
+          break;
         case 'flakwarn':
-          navigator(LINES.flakwarn, URGENT);
+          // Old news, if the navigator has already called these guns.
+          if (!known.has(e.site)) navigator(LINES.flakwarn, URGENT);
           gunner('flak', 8);
           break;
         case 'order':
@@ -143,6 +194,9 @@ export function createRadio(element, speak) {
         case 'ready':
           later(e.role, WING.ready, 0.2);
           break;
+        case 'standby':
+          say(e.role, WING.standby, 2);
+          break;
         case 'nothing':
           navigator(LINES.nothing, 2);
           break;
@@ -150,7 +204,7 @@ export function createRadio(element, speak) {
           navigator(LINES.silenced, 2);
           break;
         case 'winglost':
-          navigator(LINES.winglost, URGENT);
+          navigator(LINES[`lost${e.role}`], URGENT);
           break;
         case 'pop':
           navigator(LINES.pop, 2);
@@ -163,23 +217,30 @@ export function createRadio(element, speak) {
         case 'sight':
           waiting = [];
           now = null;
-          bombardier(SIGHT.start);
+          style = e.style;
+          bombardier(SIGHT[style] || (night ? SIGHT.flare : SIGHT.start));
           break;
         case 'silo':
           bombardier(SIGHT.silo);
           break;
+        case 'pull':
+          now = null;
+          bombardier(SIGHT.pull);
+          break;
         case 'release':
-          bombardier(SIGHT.release);
+          bombardier(style === 'toss' ? SIGHT.lob : SIGHT.release);
           break;
         case 'bomb-hit':
+          // A row goes up all at once: one remark, and one more if it is all of them.
+          if (e.again && !e.all) break;
           now = null;
-          bombardier(SIGHT.hit);
+          bombardier(e.all ? SIGHT.clean : SIGHT.hit);
           later('pomidorov', POMIDOROV_SILO, 2, URGENT);
           gunner('silo', 14);
           break;
         case 'bong':
           now = null;
-          bombardier(SIGHT.bong);
+          bombardier(e.why === 'high' ? SIGHT.high : SIGHT.bong);
           break;
         case 'miss':
           now = null;
@@ -202,16 +263,20 @@ export function createRadio(element, speak) {
       gunner(type, 5);
     },
     // Remarks on how you are flying, and Pomidorov if you buzz a village.
-    watch(state, villages) {
+    watch(state, villages, cloud = false) {
       if (state.phase !== 'fly') return;
-      if (state.agl > 100 && state.z > 700) navigator(LINES.high);
+      if (cloud) navigator(LINES.mist, 2);
+      if (state.over > 100 && state.z > 700) navigator(LINES.high);
+      // Low enough at an easier pace, and not at this one.
+      else if (state.pace > 0.75 && state.z > 700 && state.over < UNSEEN_BELOW
+        && state.over > radarFloor(UNSEEN_BELOW, state.pace) + 2) navigator(LINES.fast);
       if (state.agl < 9 && state.z > 700) navigator(LINES.low);
       if (state.foliage > 20) navigator(LINES.foliage);
       for (const v of villages) {
         if (Math.abs(v.z - state.z) >= 130 || Math.abs(v.x - state.x) >= 260 || state.agl >= 70) continue;
         if (buzzed.has(v.name)) continue;
         buzzed.add(v.name);
-        later('pomidorov', POMIDOROV, 0.6, 2);
+        later('pomidorov', grumbles, 0.6, 2);
       }
     },
     update(dt) {

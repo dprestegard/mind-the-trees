@@ -8,17 +8,16 @@ precision highp sampler2DArray;
 uniform mat4 uViewProj;
 uniform vec3 uCam, uSun, uPlane, uShadowX, uShadowY;
 uniform float uFogDist, uTime;
-
-const vec3 HORIZON = vec3(.91, .72, .62);
-const vec3 MIDSKY = vec3(.66, .68, .79);
-const vec3 ZENITH = vec3(.27, .40, .66);
+// The time of day (lights.js).
+uniform vec3 HORIZON, MIDSKY, ZENITH, uAmbientLow, uAmbientHigh, uSunlight, uGlowSky;
+uniform float uFlare;              // a flare over the target: brightens the night
 
 vec3 skyColor(vec3 d) {
   float e = max(d.y, 0.);
   vec3 c = mix(HORIZON, MIDSKY, smoothstep(0., .15, e));
   c = mix(c, ZENITH, smoothstep(.10, .62, e));
   float s = max(dot(d, uSun), 0.);
-  c += vec3(.22, .12, .02) * pow(s, 5.) * (1. - smoothstep(0., .5, e));
+  c += uGlowSky * pow(s, 5.) * (1. - smoothstep(0., .5, e));
   return c;
 }
 vec3 haze(vec3 world, vec3 color, out float fog) {
@@ -27,7 +26,7 @@ vec3 haze(vec3 world, vec3 color, out float fog) {
   return mix(color, skyColor(normalize(vec3(v.x, .02 * length(v), v.z))), fog);
 }
 vec3 lightAt(vec3 n) {
-  return mix(vec3(.40, .34, .32), vec3(.55, .60, .74), n.y * .5 + .5) + vec3(.82, .66, .46) * max(dot(n, uSun), 0.);
+  return mix(uAmbientLow, uAmbientHigh, n.y * .5 + .5) + uSunlight * max(dot(n, uSun), 0.) + vec3(.62, .56, .42) * uFlare;
 }
 `;
 
@@ -46,7 +45,7 @@ float shadowAt(vec3 world) {
   if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return 0.;
   return step(.5, texture(uShadowMap, uv).r);
 }
-const vec3 SHADE = vec3(.47, .45, .58);
+uniform vec3 SHADE;
 `;
 
 const NOISE = `
@@ -158,25 +157,32 @@ void main() {
 }`;
 
 export const skyFS = `${COMMON}${NOISE}
+uniform vec3 uHalo, uDisc, uCloudLit, uCloudDark, uMountain;
+uniform float uDiscSize, uCover, uStars;
 in vec3 vRay;
 out vec4 outColor;
 void main() {
   vec3 d = normalize(vRay);
   vec3 c = skyColor(d);
   float s = max(dot(d, uSun), 0.);
-  c += vec3(.26, .17, .06) * pow(s, 90.);
-  if (s > .99935) c = vec3(1., .94, .78);
+  c += uHalo * pow(s, 90.);
+  if (uStars > 0. && d.y > .02) {
+    vec2 q = floor(vec2(atan(d.x, d.z) * 190., d.y * 260.));
+    float star = step(.9965, hash(q));
+    c = mix(c, vec3(.86, .9, 1.), star * uStars * (.35 + .65 * hash(q + 3.1)) * smoothstep(.02, .14, d.y));
+  }
+  if (s > uDiscSize) c = uDisc;
   if (d.y > .015) {
     float t = (1100. - uCam.y) / d.y;
     vec2 p = (uCam.xz + d.xz * t) / 1100.;
     float n = fbm(p * vec2(1., 1.7) + uTime * .004);
-    float k = smoothstep(.54, .74, n) * exp(-t / 16000.);
-    c = mix(c, mix(vec3(1., .84, .70), vec3(.72, .64, .74), smoothstep(.64, .86, n)), k);
+    float k = smoothstep(uCover, uCover + .2, n) * exp(-t / 16000.);
+    c = mix(c, mix(uCloudLit, uCloudDark, smoothstep(uCover + .1, uCover + .32, n)), k);
   }
   // Mountains a long way off.
   float az = atan(d.x, d.z);
   float ridge = .006 + .075 * pow(fbm(vec2(az * 4.3, 1.7)), 2.) + .012 * fbm(vec2(az * 21., 4.));
-  if (d.y < ridge) c = mix(c, vec3(.56, .50, .66), .7 * smoothstep(-.012, .03, d.y));
+  if (d.y < ridge) c = mix(c, uMountain, .7 * smoothstep(-.012, .03, d.y));
   outColor = vec4(c, 1.);
 }`;
 
@@ -266,15 +272,24 @@ void main() {
 }`;
 
 export const particleFS = `${COMMON}${BAYER}
+uniform vec3 uTint;
 in vec3 vWorld, vColor;
 in vec2 vCorner;
 in vec4 vParams;
 out vec4 outColor;
 void main() {
   int shape = int(vParams.z + .5);
+  bool glow = shape >= 8;
+  shape &= 7;
   float alpha = vParams.y;
   vec2 q = vCorner;
-  if (shape == 0) {                       // puff
+  vec2 screen = gl_FragCoord.xy;
+  if (shape == 5) {                       // mist: soft, and it piles up
+    float d = dot(q, q * vec2(1., 2.4));
+    if (d > 1.) discard;
+    alpha *= 1. - d;
+    screen += floor(vec2(vParams.w * 5.3, vParams.w * 9.1));
+  } else if (shape == 0) {                       // puff
     float d = dot(q, q);
     if (d > 1.) discard;
     alpha *= 1.2 - d;
@@ -291,10 +306,35 @@ void main() {
     bool flag = q.x >= .26 && q.x < .75 && q.y < .85 - (q.x - .26) * .9 && q.y > .5 - (q.x - .26) * .9;
     if (dot(head, head) > 1. && !stem && !flag) discard;
   }                                       // 3: square chip
-  if (alpha < bayer(gl_FragCoord.xy)) discard;
+  if (alpha < bayer(screen)) discard;
   float fog;
-  vec3 c = haze(vWorld, vColor, fog);
+  vec3 c = haze(vWorld, glow || shape == 5 ? vColor : vColor * uTint, fog);
   outColor = vec4(c, 1.);
+}`;
+
+// Searchlight beams: light added to whatever is behind.
+export const beamVS = `${COMMON}
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel;
+out vec3 vWorld;
+out float vAlong;
+void main() {
+  vec4 w = uModel * vec4(aPos, 1.);
+  vWorld = w.xyz;
+  vAlong = aPos.z;
+  gl_Position = uViewProj * w;
+}`;
+
+export const beamFS = `${COMMON}${BAYER}
+uniform vec3 uColor;
+uniform float uAlpha;
+in vec3 vWorld;
+in float vAlong;
+out vec4 outColor;
+void main() {
+  // Thinning out toward the far end, and with the air between.
+  float a = uAlpha * (1. - vAlong * .8) * exp(-length(vWorld - uCam) / 2600.);
+  outColor = vec4(uColor * a, 0.);
 }`;
 
 export const shadowVS = `

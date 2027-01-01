@@ -3,9 +3,11 @@
 
 import { createDefences } from './defences.js';
 import { basis } from './basis.js';
-import { B50 } from './aircraft.js';
+import { AIRCRAFT } from './aircraft.js';
 import { createFlight } from './flight.js';
+import { createOutlook } from './outlook.js';
 import { createSight } from './sight.js';
+import { createAttack } from './attack.js';
 import { createWing } from './wing.js';
 
 const EMPTY = { x: 0, y: 0, throttle: 0 };
@@ -14,9 +16,11 @@ const EMPTY = { x: 0, y: 0, throttle: 0 };
 export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true } = {}) {
   const { map, terrain } = world;
   terrain.setRoute(plan.route);
-  const flight = createFlight(world, B50, tuning);
+  const craft = AIRCRAFT[map.craft];
+  const flight = createFlight(world, craft, tuning);
   const defences = createDefences(world, { seed, fierce: map.fierce });
   const wing = createWing(world, plan, { seed });
+  const outlook = createOutlook(terrain, defences);
 
   const state = {
     phase: 'in',          // in, sight, out, done, down
@@ -39,6 +43,8 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
       right: basis(s.yaw).r,
       defences,
       jamming: wing.state.jamming,
+      dust: wing.state.dusting,
+      escort: wing.state.escorting,
       lure: wing.lure,
       popped: wing.popped,
       hurt: flight.damage,
@@ -64,9 +70,7 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
         state.sight = null;
         flight.rejoin(map.outStart);
         wing.regroup();
-        defences.state.missiles.length = 0;
-        defences.state.shells.length = 0;
-        for (const g of defences.state.flak) g.engaged = false;
+        defences.clear();
         defences.raiseAlert(events);
         events.push({ type: 'out' });
       }
@@ -76,8 +80,12 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
     events.push(...flight.step(dt, input));
     if (flight.state.phase === 'fly' && defended) {
       const ctx = context();
+      events.push(...outlook.calls(dt, flight.state));
+      ctx.ahead = outlook.ahead(flight.state);
       wing.step(dt, ctx, input, events);
       ctx.jamming = wing.state.jamming;
+      ctx.dust = wing.state.dusting;
+      ctx.escort = wing.state.escorting;
       const shot = defences.step(dt, ctx);
       for (const e of shot) if (e.type === 'flakburst') wing.caught(e.x, e.y, e.z, events);
       events.push(...shot);
@@ -91,15 +99,17 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
       state.phase = 'sight';
       // Flak left standing near the silos is what shakes the sight.
       const guns = defences.state.flak.filter((g) => g.down <= 0 && Math.abs(g.z - map.silos[1].z) < 1200).length;
-      sight = createSight(map.silos, { seed, flak: 0.35 + guns * 0.45 });
+      const flak = 0.35 + guns * 0.45;
+      // The first raid teaches the sight; each later one does it another way.
+      sight = map.attack ? createAttack(map.attack, map.silos, { terrain, flight, seed, flak }) : createSight(map.silos, { seed, flak });
       state.sight = sight.state;
-      events.push({ type: 'sight' });
+      events.push({ type: 'sight', style: state.sight.style });
     }
     return events;
   }
 
   return {
-    state, step, flight, defences, wing, plan,
+    state, step, flight, defences, wing, outlook, plan, craft,
     get sight() {
       return sight;
     },

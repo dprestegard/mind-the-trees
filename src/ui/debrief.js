@@ -1,8 +1,8 @@
-// After the raid: the bomb camera, what it cost, a medal of doubtful value and
-// a postcard from anyone who did not come home.
+// After the raid: the bomb camera, what it cost, a medal of doubtful value, a
+// postcard from anyone who did not come home, and how the war now stands.
 
 import { ROLES } from '../sim/wing.js';
-import { MEDALS, POSTCARDS } from '../text/debrief.js';
+import { MEDALS, POSTCARDS, REPLACEMENTS } from '../text/debrief.js';
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const VERDICT = { hit: 'Pop', bong: 'Bong', miss: 'Hole', passed: 'Waved at' };
@@ -20,6 +20,25 @@ export function medalFor(r) {
   return MEDALS.partial;
 }
 
+const crew = (role) => `the ${ROLES[role].name.toLowerCase()} crew`;
+const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
+
+// What the war looks like now, in a sentence or three.
+function ledger({ report, campaign }) {
+  if (!report) return 'A practice raid: nothing is written down.';
+  const lines = [];
+  if (report.returned.length) lines.push(`Back from Pomidorov's, rather heavier: ${and(report.returned.map(crew))}.`);
+  if (campaign.done) {
+    lines.push(`That is as far as the war has got: ${campaign.silos} silos popped in ${campaign.sorties} raids, ${campaign.lost} aircraft lost.`);
+  } else if (report.advanced) {
+    if (report.replacement) lines.push(REPLACEMENTS[report.replacement]);
+    lines.push(`On to raid ${campaign.raid}.`);
+  } else lines.push('No silo, so the General would like it flown again. Losses stand.');
+  const left = Object.values(campaign.hangar).reduce((a, b) => a + b, 0);
+  lines.push(`${left} of 10 wing aircraft left.`);
+  return lines.join(' ');
+}
+
 export function createDebrief(root) {
   const $ = (s) => root.querySelector(s);
   const canvas = $('#film');
@@ -27,31 +46,34 @@ export function createDebrief(root) {
   let reels = [];
   let t = 0;
 
-  function show(result, film) {
+  // war: { report, campaign }. report is null on a practice raid.
+  function show(result, film, war) {
     reels = film.filter((r) => r.frames.length);
     t = 0;
     const share = (v) => `${Math.round((v / Math.max(1, result.stats.flown)) * 100)}%`;
     const rows = [
       ['Silos', result.results.length ? result.results.map((r) => VERDICT[r]).join(' · ') : 'Never got there'],
       ['Time in the air', `${Math.floor(result.time / 60)}:${String(Math.floor(result.time % 60)).padStart(2, '0')}`],
-      ['Under 80 ft', share(result.stats.low)],
+      ['Under the radar', share(result.stats.low)],
       ['Missiles sent your way', result.launched],
       ['Engines lost', result.stats.engines],
       ['Treetops brushed', result.stats.brushes],
       ['Wing aircraft lost', result.wingLost.length ? result.wingLost.map((r) => ROLES[r].name).join(', ') : 'None'],
     ];
-    $('#over-title').textContent = !result.home ? 'Everybody out' : result.silos ? 'Home, and they know it' : 'Home, more or less';
+    $('#over-title').textContent = war.campaign.done ? 'That is the lot, for now'
+      : !result.home ? 'Everybody out' : result.silos ? 'Home, and they know it' : 'Home, more or less';
     $('#over-rows').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     const [name, why] = medalFor(result);
     $('#medal').textContent = name;
     $('#why').textContent = why;
+    $('#ledger').textContent = ledger(war);
 
     const card = $('#postcard');
-    const missing = [...(result.home ? [] : ['your own crew']), ...result.wingLost.map((r) => `the ${ROLES[r].name.toLowerCase()} crew`)];
+    const missing = [...(result.home ? [] : ['your own crew']), ...result.wingLost.filter((r) => r !== 'duster').map(crew)];
     card.hidden = !missing.length;
     if (missing.length) {
       card.querySelector('p').textContent = pick(POSTCARDS);
-      card.querySelector('small').textContent = `Postcard from ${missing.join(' and ')}. All parachuted. All well.`;
+      card.querySelector('small').textContent = `Postcard from ${and(missing)}. All parachuted. All well.`;
     }
     $('#projector').hidden = !reels.length;
   }
@@ -77,7 +99,7 @@ export function createDebrief(root) {
     for (let k = 0; k < 7; k++) g.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 1, Math.random() < 0.15 ? 26 : 2);
     g.font = "18px 'Jersey 15', sans-serif";
     g.fillStyle = '#f4ead0';
-    g.fillText(`SILO ${reel.silo + 1}`, 8, canvas.height - 8);
+    g.fillText(reel.row ? 'THE ROW' : `SILO ${reel.silo + 1}`, 8, canvas.height - 8);
   }
 
   return { show, step };

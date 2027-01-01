@@ -17,12 +17,31 @@ export const ROLES = {
     name: 'Decoy', what: 'Tows an inflatable which missiles much prefer to you.',
     active: 16, cooldown: 18,
   },
+  fighter: {
+    name: 'Fighters', what: 'Keep the MiGs busy. While they are out, no MiG can get at you.',
+    active: 16, cooldown: 18,
+  },
+  duster: {
+    name: 'Crop duster', what: 'All HQ could find. Sprays something. It works, slightly.',
+    active: 11, cooldown: 22,
+  },
 };
 
 export const GADGETS = {
   chaff: { name: 'Extra chaff', what: 'Ten bundles of tinsel instead of five.' },
-  balloon: { name: 'Inflatable bomber', what: 'Press E: a rubber B-50 leaves by the bomb bay. Missiles admire it. Two aboard.' },
+  balloon: { name: 'Inflatable bomber', what: 'Press E: a rubber bomber leaves by the bomb bay. Missiles admire it. Two aboard.' },
 };
+
+// Which of what is coming each role does anything about.
+const MINDS = {
+  jammer: ['s75', 's125'], decoy: ['s75', 's125'], duster: ['flak', 's75', 's125'],
+  hunter: ['flak', 's75', 's125', 'light'],
+};
+const HOLDS = ['jammer', 'hunter', 'duster'];   // an early order waits for its moment
+const CALLED = { flak: 'guns', s75: 'pole', s125: 'pole', light: 'lamp' };
+const SOON = 10;        // seconds ahead at which a card lights up
+const HUNT_SOON = 20;   // the hunter has further to go
+export const HUNT_REACH = 4200;
 
 // Where each of the three keeps station: right, up, ahead.
 const STATION = [[-62, 9, -34], [62, 12, -48], [-12, 20, -96]];
@@ -42,25 +61,60 @@ export function createWing(world, plan, { seed = 1 } = {}) {
     balloons: plan.gadget === 'balloon' ? 2 : 0,
     floating: [],         // inflatables adrift
     jamming: false,
+    escorting: false,     // fighters are out
+    dusting: false,
     lost: [],             // roles that did not come back
   };
   let chaffWait = 0;
   const trail = [];       // where you have been, for the others to follow
 
-  function order(i, ctx, events) {
-    const w = state.slots[i];
-    if (!w || !w.role || w.lost) {
-      events.push({ type: 'nobody', slot: i });
-      return;
+  const coming = (role, ctx, within) => (ctx.ahead || []).find((e) => MINDS[role].includes(e.kind) && e.seconds <= within);
+  const missileUp = (d) => d.missiles.some((m) => m.target === 'player' && !m.lost);
+  const firing = (d) => d.flak.some((g) => g.engaged);
+
+  // What the hunter would dive on: whatever is on your route and in reach,
+  // those already after you first. Failing that, a radar.
+  function quarry(ctx) {
+    const f = ctx.flight;
+    const busy = (e) => (e.site.lock > 0 || e.site.engaged || e.site.hot ? 0 : 1);
+    const threat = (ctx.ahead || [])
+      .filter((e) => Math.hypot(e.site.x - f.x, e.site.z - f.z) <= HUNT_REACH)
+      .sort((a, b) => busy(a) - busy(b) || a.seconds - b.seconds)[0];
+    return { threat, target: threat ? threat.site : ctx.defences.huntable(f, HUNT_REACH) };
+  }
+
+  // Why it is worth pressing that key now, in a word or two, or nothing.
+  function advice(role, ctx) {
+    const d = ctx.defences.state;
+    if (role === 'fighter') return d.mig && d.mig.phase !== 'leaving' ? 'MiG!' : null;
+    if (role === 'hunter') {
+      const { threat } = quarry(ctx);
+      if (!threat || !threat.shown) return null;
+      const e = threat.site;
+      if (e.lock > 0 || e.engaged || e.hot) return CALLED[threat.kind];
+      return threat.seconds > 0 && threat.seconds <= HUNT_SOON ? `${CALLED[threat.kind]} ${Math.ceil(threat.seconds)} s` : null;
     }
-    if (w.mode !== 'follow') {
-      events.push({ type: 'busy', slot: i, role: w.role });
-      return;
-    }
+    if (missileUp(d)) return 'missile';
+    if (d.lock > 0.05) return 'locking';
+    if (role === 'duster' && firing(d)) return 'guns';
+    const next = (ctx.ahead || []).find((e) => e.shown && MINDS[role].includes(e.kind) && e.seconds > 0 && e.seconds <= SOON);
+    return next ? `${CALLED[next.kind]} ${Math.ceil(next.seconds)} s` : null;
+  }
+
+  // Has the moment a waiting aircraft was waiting for arrived?
+  function due(role, ctx) {
+    if (role === 'hunter') return !!quarry(ctx).threat;
+    const d = ctx.defences.state;
+    if (missileUp(d) || d.lock > 0.05 || (role === 'duster' && firing(d))) return true;
+    return !!coming(role, ctx, 2);
+  }
+
+  function launch(w, ctx, events) {
     if (w.role === 'hunter') {
-      const target = ctx.defences.huntable(ctx.flight);
+      const { target } = quarry(ctx);
       if (!target) {
-        events.push({ type: 'nothing', slot: i });
+        w.mode = 'follow';
+        events.push({ type: 'nothing', slot: w.index });
         return;
       }
       w.target = target;
@@ -69,7 +123,33 @@ export function createWing(world, plan, { seed = 1 } = {}) {
     w.mode = 'active';
     w.t = ROLES[w.role].active;
     if (w.role === 'decoy') w.at = { x: w.x, y: w.y, z: w.z };
-    events.push({ type: 'order', slot: i, role: w.role, target: w.target?.kind });
+    events.push({ type: 'order', slot: w.index, role: w.role, target: w.target?.kind });
+  }
+
+  function order(i, ctx, events) {
+    const w = state.slots[i];
+    if (!w || !w.role || w.lost) {
+      events.push({ type: 'nobody', slot: i });
+      return;
+    }
+    // A second press calls off a waiting one.
+    if (w.mode === 'standby') {
+      w.mode = 'follow';
+      events.push({ type: 'cancel', slot: i, role: w.role });
+      return;
+    }
+    if (w.mode !== 'follow') {
+      events.push({ type: 'busy', slot: i, role: w.role });
+      return;
+    }
+    // Too early? Then it waits, however long, if there is anything to wait for.
+    const ready = w.role === 'hunter' ? !!quarry(ctx).threat : !!advice(w.role, ctx);
+    if (HOLDS.includes(w.role) && !ready && coming(w.role, ctx, Infinity)) {
+      w.mode = 'standby';
+      events.push({ type: 'standby', slot: i, role: w.role });
+      return;
+    }
+    launch(w, ctx, events);
   }
 
   function chaff(ctx, events) {
@@ -108,14 +188,16 @@ export function createWing(world, plan, { seed = 1 } = {}) {
     }
   }
 
-  // Given to the missile sites: would this one rather have something else?
-  function lure(at, chance) {
+  // Given to the missile sites and MiGs: would this one rather have something
+  // else? No MiG picks on the fighters: dealing with MiGs is what they are for.
+  function lure(at, chance, hunter = 'missile') {
     const balloon = state.floating.find((b) => !b.popped);
     if (balloon && chance() < 0.85) return balloon;
     const decoy = state.slots.find((w) => w.role === 'decoy' && w.mode === 'active' && !w.lost);
     if (decoy && chance() < 0.85) return decoy;
-    const spare = state.slots.filter((w) => w.role && !w.lost && w.mode === 'follow');
-    if (spare.length && chance() < 0.16) {
+    const spare = state.slots.filter((w) => w.role && !w.lost && w.mode === 'follow'
+      && !(hunter === 'mig' && w.role === 'fighter'));
+    if (spare.length && chance() < 0.3) {
       const w = spare[Math.floor(chance() * spare.length)];
       w.at = w;
       w.velocity = [0, 0, 0];
@@ -174,10 +256,15 @@ export function createWing(world, plan, { seed = 1 } = {}) {
     };
 
     state.jamming = false;
+    state.escorting = false;
+    state.dusting = false;
     for (const w of state.slots) {
       if (!w.role) continue;
       if (w.lost) continue;
-      if (w.mode !== 'follow') {
+      if (w.mode === 'standby') {
+        if (due(w.role, ctx)) launch(w, ctx, events);
+        else if (!coming(w.role, ctx, Infinity)) w.mode = 'follow';
+      } else if (w.mode !== 'follow') {
         w.t -= dt;
         if (w.t <= 0) {
           if (w.mode === 'active') {
@@ -190,8 +277,11 @@ export function createWing(world, plan, { seed = 1 } = {}) {
           }
         }
       }
+      w.prompt = w.mode === 'follow' ? advice(w.role, ctx) : null;
       const active = w.mode === 'active';
       if (w.role === 'jammer' && active) state.jamming = true;
+      if (w.role === 'fighter' && active) state.escorting = true;
+      if (w.role === 'duster' && active) state.dusting = true;
 
       const [right, up, ahead] = STATION[w.index];
       const p = behind(Math.max(0, -ahead) + LOOSE);
@@ -207,6 +297,18 @@ export function createWing(world, plan, { seed = 1 } = {}) {
         goal = toWorld(basis(f.yaw), [f.x, f.y, f.z], [hand * side, high, fore]);
         quick = 1.5;
       }
+      // Fighters drop back to meet whatever is coming; the duster goes in front.
+      if (w.role === 'fighter' && active) {
+        const mig = ctx.defences.state.mig;
+        goal = mig && mig.phase !== 'leaving'
+          ? [mig.x + Math.sign(right) * 14, mig.y + 4, mig.z]
+          : toWorld(basis(f.yaw), [f.x, f.y, f.z], [Math.sign(right) * 34, 20, -70]);
+        quick = 1.4;
+      }
+      if (w.role === 'duster' && active) {
+        goal = toWorld(basis(f.yaw), [f.x, f.y, f.z], [Math.sign(right) * 30, 3, 55]);
+        quick = 1.2;
+      }
       if (w.role === 'hunter' && active && w.target) {
         const flying = ROLES.hunter.active - w.t;
         const e = w.target;
@@ -216,8 +318,8 @@ export function createWing(world, plan, { seed = 1 } = {}) {
           w.struck = true;
           ctx.defences.silence(e, e.kind === 'flak' ? 35 : 28);
           events.push({ type: 'silenced', site: e.id, kind: e.kind, x: e.x, y: e.y, z: e.z, dodged: R() < 0.3 });
-          // Gunners do sometimes hit the thing diving on them.
-          if (e.kind === 'flak' && R() < 0.14) lose(w, events);
+          // They do sometimes hit the thing diving on them.
+          if (R() < { flak: 0.25, sam: 0.12, light: 0.12 }[e.kind]) lose(w, events);
         }
         if (flying > 5.5) quick = 1.1;
       }
@@ -275,7 +377,7 @@ export function createWing(world, plan, { seed = 1 } = {}) {
   // A shell going off among the friends.
   function caught(x, y, z, events) {
     for (const w of state.slots) {
-      if (w.role && !w.lost && Math.hypot(w.x - x, w.y - y, w.z - z) < 24 && R() < 0.35) lose(w, events);
+      if (w.role && !w.lost && Math.hypot(w.x - x, w.y - y, w.z - z) < 30 && R() < 0.45) lose(w, events);
     }
   }
 

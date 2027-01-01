@@ -2,8 +2,12 @@
 // frame: Pomidorov's sites, his missiles, your wing, and the silos.
 
 import { basis } from '../sim/basis.js';
+import { DOOR } from '../sim/attack.js';
+import { CONE } from '../sim/defences.js';
 import { FALL } from '../sim/sight.js';
 import { chain, placement, rotationX, rotationY, rotationZ, scaling, translation } from './math.js';
+
+const BEAM = 1400;         // metres of searchlight worth drawing
 
 export function createStage(world) {
   const { map, terrain } = world;
@@ -12,9 +16,12 @@ export function createStage(world) {
 
   return function stage(raid, { camera, time, silos }) {
     const things = [];
+    const beams = [];
     const add = (model, matrix) => things.push({ model, matrix });
     const near = (x, z, reach = 2600) => Math.hypot(x - camera.pos[0], z - camera.pos[2]) < reach;
-    const d = raid?.defences.state;
+    // On a bombing run the war holds still, so nothing that moves is shown.
+    const flown = !!raid?.state.sight && raid.state.sight.style !== 'sight';
+    const d = flown ? null : raid?.defences.state;
     const f = raid?.state.flight;
 
     for (const [i, r] of map.radars.entries()) {
@@ -30,14 +37,34 @@ export function createStage(world) {
       const site = d?.sams[i];
       const facing = f ? Math.atan2(f.x - s.x, f.z - s.z) : Math.PI;
       const tracking = site && site.down <= 0 && (site.sees || site.lock > 0);
-      add('fanRadar', put(s.x, at(s.x, s.z), s.z, tracking ? facing : Math.PI + Math.sin(time * 0.4 + i) * 0.9, 1.5));
+      const short = s.type === 's125';
+      add(short ? 'lowRadar' : 'fanRadar', put(s.x, at(s.x, s.z), s.z, tracking ? facing : Math.PI + Math.sin(time * 0.4 + i) * 0.9, 1.5));
       const fired = d?.missiles.some((m) => m.site === s.id);
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2 + 0.5;
-        const x = s.x + Math.sin(a) * 34;
-        const z = s.z + Math.cos(a) * 34;
-        add(fired && k === 0 ? 'rail' : 'launcher', put(x, at(x, z), z, tracking ? facing : a));
+      const spread = short ? 26 : 34;
+      for (let k = 0; k < (short ? 2 : 3); k++) {
+        const a = (k / (short ? 2 : 3)) * Math.PI * 2 + 0.5;
+        const x = s.x + Math.sin(a) * spread;
+        const z = s.z + Math.cos(a) * spread;
+        const empty = fired && k === 0;
+        add(short ? (empty ? 's125Rail' : 's125Launcher') : empty ? 'rail' : 'launcher', put(x, at(x, z), z, tracking ? facing : a, short ? 1.3 : 1));
       }
+    }
+
+    // Searchlights, and what they are pointing at.
+    for (const [i, s] of (map.lights || []).entries()) {
+      if (!near(s.x, s.z, 2600)) continue;
+      const lamp = d?.lights[i];
+      const y = at(s.x, s.z);
+      add('lampStand', put(s.x, y, s.z, lamp ? lamp.az : 0, 1.5));
+      const az = lamp ? lamp.az : time * 0.3 + i;
+      const el = lamp ? lamp.el : 0.6;
+      const aim = chain(translation(s.x, y + 5.4, s.z), rotationY(az), rotationX(-el));
+      add('lampDrum', chain(aim, scaling(1.5)));
+      if (lamp && lamp.down > 0) continue;
+      // A beam that has you stops a little way past.
+      const length = lamp?.on && f ? Math.min(BEAM, Math.hypot(f.x - s.x, f.y - y, f.z - s.z) + 90) : BEAM;
+      const wide = length * Math.tan(CONE);
+      beams.push({ matrix: chain(aim, translation(0, 0, 2), scaling(wide, wide, length)), alpha: lamp?.on ? 0.34 : 0.2 });
     }
 
     for (const [i, g] of map.flak.entries()) {
@@ -53,16 +80,30 @@ export function createStage(world) {
     for (const m of d?.missiles || []) {
       const yaw = Math.atan2(m.dir[0], m.dir[2]);
       const pitch = Math.asin(Math.max(-1, Math.min(1, m.dir[1])));
-      add('missile', chain(translation(m.x, m.y, m.z), rotationY(yaw), rotationX(-pitch), rotationZ(time * 3), scaling(0.95)));
+      add(m.type === 's125' ? 's125' : 'missile', chain(translation(m.x, m.y, m.z), rotationY(yaw), rotationX(-pitch), rotationZ(time * 3), scaling(m.type === 's125' ? 1.2 : 0.95)));
+    }
+
+    // The one behind you.
+    const mig = d?.mig;
+    if (mig) {
+      const bank = mig.phase === 'leaving' ? mig.side * 0.9 : Math.sin(time * 2.4) * 0.16;
+      add('mig', chain(placement(basis(mig.yaw, mig.pitch, bank), [mig.x, mig.y, mig.z]), scaling(1.1)));
     }
 
     // The wing and its luggage.
-    const wing = raid?.wing.state;
+    const wing = flown ? null : raid?.wing.state;
     for (const w of wing?.slots || []) {
       if (!w.role || w.lost || w.y < -50) continue;
       const orient = placement(basis(w.yaw, w.pitch, w.roll), [w.x, w.y, w.z]);
       if (w.role === 'hunter') add('hunter', chain(orient, scaling(0.75)));
-      else {
+      else if (w.role === 'fighter') {
+        // Two of them, naturally.
+        add('sabre', orient);
+        add('sabre', chain(orient, translation(w.x < (f?.x ?? 0) ? -16 : 16, -2, -14)));
+      } else if (w.role === 'duster') {
+        add('duster', chain(orient, scaling(0.95)));
+        add('paddle', chain(orient, translation(0, 0, 4.3), rotationZ(time * 23), scaling(0.42)));
+      } else {
         const body = chain(orient, scaling(w.role === 'jammer' ? 0.6 : 0.5));
         add(w.role === 'jammer' ? 'jammer' : 'tug', body);
         for (const x of [-20, -10, 10, 20]) add('paddle', chain(body, translation(x, -0.9 + Math.abs(x) * 0.02, 10.4), rotationZ(time * 19 + x)));
@@ -86,6 +127,7 @@ export function createStage(world) {
       const y = at(silo.x, silo.z);
       const state = silos?.[i];
       add('silo', put(silo.x, y, silo.z));
+      if (map.attack === 'skip') add('door', put(silo.x, at(silo.x, silo.z - DOOR), silo.z - DOOR));
       const open = state?.gone ? 1 : state?.open ?? 0;
       for (const side of [1, -1]) {
         add('lid', chain(translation(silo.x + side * open * 9, y, silo.z), rotationY(side > 0 ? 0 : Math.PI)));
@@ -124,6 +166,10 @@ export function createStage(world) {
         if (t < 2) add('bomb', chain(translation(silo.x + t * 16, y + 4 + Math.abs(Math.sin(t * 3.4)) * 22 * (1 - t / 2.2), silo.z - t * 9), rotationZ(t * 7), rotationX(t * 5), scaling(2.4)));
       }
     }
-    return things;
+    // Bombs let go on a run that is being flown.
+    for (const b of raid?.state.sight?.bombs || []) {
+      add('bomb', chain(translation(b.x, b.y, b.z), rotationY(b.yaw), rotationX(b.tilt), scaling(2.4)));
+    }
+    return { things, beams };
   };
 }

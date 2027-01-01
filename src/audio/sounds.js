@@ -285,6 +285,45 @@ function projector(r) {
   return out;
 }
 
+// ---- the night shift ----
+
+// A fighter going past: a rising tear that drops as it leaves.
+function jetPass(r) {
+  const out = buffer(2);
+  const sweep = (from, top, to) => (t) => (t < 0.8 ? from * (top / from) ** (t / 0.8) : top * (to / top) ** Math.min(1, (t - 0.8) / 1));
+  add(out, fade(filter(noise(2, r), 'bandpass', sweep(between(r, 300, 450), between(r, 2000, 2600), 260), 1.3), 0.7, 4), 1.1);
+  add(out, fade(filter(noise(2, r), 'lowpass', 500, 0.7), 0.5, 3), 0.8);
+  add(out, fade(tone('saw', 2, sweep(520, 900, 300)), 0.75, 4), 0.07);
+  return out;
+}
+
+// Cannon: six big knocks in a row.
+function cannon(r) {
+  const out = buffer(0.9);
+  for (let i = 0; i < 6; i++) {
+    add(out, burst(r, 0.14, 'lowpass', slide(between(r, 700, 1000), 150, 0.12), 0.7, 0.001), 1, i * 0.095);
+    add(out, burst(r, 0.12, 'lowpass', 110, 0.8, 0.002), 2, i * 0.095);
+  }
+  return out;
+}
+
+// A very large switch, and the hum that follows it.
+function lampClunk(r) {
+  const out = buffer(0.9);
+  add(out, burst(r, 0.09, 'bandpass', 320, 4, 0.001), 2);
+  add(out, burst(r, 0.05, 'bandpass', 1500, 3, 0.001), 0.6, 0.03);
+  add(out, hold(filter(tone('saw', 0.7, 100), 'lowpass', 900), 0.12, 0.3), 0.25, 0.1);
+  return out;
+}
+
+// The crop duster doing its best.
+function spray(r) {
+  const out = buffer(1.6);
+  add(out, fade(filter(noise(1.5, r), 'highpass', 2600, 0.7), 0.25, 3), 0.7);
+  for (let i = 0; i < 9; i++) add(out, fade(filter(tone('saw', 0.11, between(r, 82, 104)), 'lowpass', 700), 0.01), 0.8, i * 0.13);
+  return out;
+}
+
 // name: { type, channel, variants, priority, make(random, variant) }
 // A higher priority is dropped later when too much is going on.
 const sound = (type, channel, priority, variants, make) => ({ type, channel, priority, variants, make });
@@ -322,6 +361,10 @@ export const SOUNDS = {
   click: sound('interface', 'interface', 5, 1, click),
   deny: sound('interface', 'interface', 5, 1, deny),
   slide: sound('interface', 'interface', 5, 2, projector),
+  jetpass: sound('launch', 'weapons', 8, 3, jetPass),
+  cannon: sound('gun', 'weapons', 8, 4, cannon),
+  lamp: sound('mechanism', 'weapons', 6, 2, lampClunk),
+  spray: sound('mechanism', 'weapons', 5, 2, spray),
 };
 
 // The samples of one version of a sound, set to its type's loudness.
@@ -364,7 +407,31 @@ function engineLoop(index) {
 const windLoop = () => seamless(filter(noise(3.3, rng(5)), 'bandpass', 560, 0.5).subarray(Math.round(0.18 * RATE)), 0.12);
 const rumbleLoop = () => seamless(filter(noise(3.3, rng(6)), 'lowpass', 150, 0.7).subarray(Math.round(0.18 * RATE)), 0.12);
 
+// Six turbojets make one noise between them: a whine over a great deal of air.
+// Two loops, one a side, so losing engines can be heard.
+function jetLoop(index) {
+  const lead = 0.2;
+  const seconds = 2;
+  const whine = buffer(lead + seconds);
+  // Whole cycles in two seconds, so the loop has no seam.
+  for (const [f, gain] of index ? [[1220, 0.05], [1832, 0.03], [2606, 0.016]] : [[1150, 0.05], [1724, 0.03], [2450, 0.016]]) {
+    add(whine, tone('sine', lead + seconds, f), gain);
+  }
+  const raw = noise(seconds + lead + 0.12, rng(index + 77));
+  const roar = filter(raw, 'lowpass', 520, 0.6);
+  const hiss = filter(raw, 'bandpass', 1700, 0.7);
+  const mixed = new Float32Array(raw.length);
+  for (let i = 0; i < mixed.length; i++) mixed[i] = roar[i] * 1.5 + hiss[i] * 0.34;
+  const air = seamless(mixed.subarray(Math.round(lead * RATE)), 0.12);
+  const start = Math.round(lead * RATE);
+  const out = buffer(seconds);
+  for (let i = 0; i < out.length; i++) out[i] = whine[start + i] + (air[i] || 0);
+  return out;
+}
+
 export const LOOPS = {
+  jet0: { type: 'engine', make: () => jetLoop(0) },
+  jet1: { type: 'engine', make: () => jetLoop(1) },
   engine0: { type: 'engine', make: () => engineLoop(0) },
   engine1: { type: 'engine', make: () => engineLoop(1) },
   engine2: { type: 'engine', make: () => engineLoop(2) },

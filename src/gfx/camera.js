@@ -1,4 +1,5 @@
-// The chase camera, a little behind and above, and the look back.
+// The chase camera, a little behind and above, the look back, and the higher seat
+// for a bombing run, where the ground ahead matters more than the aeroplane.
 
 import { basis } from '../sim/basis.js';
 
@@ -9,8 +10,9 @@ export function createCamera() {
   let pitch = 0;
   let roll = 0;
   let lift = 0;
+  let down = null;       // how far down the bombing seat is looking
 
-  return function camera(dt, state, terrain, { aspect, distance = 1, lookBack = false, time = 0 }) {
+  return function camera(dt, state, terrain, { aspect, distance = 1, lookBack = false, bombing = false, focus = null, time = 0 }) {
     const k = (rate) => 1 - Math.exp(-dt * rate);
     if (yaw === null) yaw = state.yaw;
     yaw += (state.yaw - yaw) * k(3.6);
@@ -27,6 +29,19 @@ export function createCamera() {
       const f = basis(state.yaw, 0, 0).f;
       pos = [plane[0] + f[0] * 46, plane[1] + 11, plane[2] + f[2] * 46];
       target = [plane[0] - f[0] * 30, plane[1] - 2, plane[2] - f[2] * 30];
+    } else if (bombing) {
+      // Looking down past the tail, so that neither wing nor nose is in the way,
+      // however hard it is climbing.
+      const f = basis(yaw, 0, 0).f;
+      pos = [plane[0] - f[0] * 50, plane[1] + 28, plane[2] - f[2] * 50];
+      // Given something to watch, keep it just above the middle of the picture,
+      // however high she climbs.
+      const wanted = focus
+        ? Math.max(-0.55, Math.min(-0.17, Math.atan2(focus[1] - pos[1], Math.hypot(focus[0] - pos[0], focus[2] - pos[2])) - 0.06))
+        : -0.2 + pitch * 0.1;
+      down = down === null ? wanted : down + (wanted - down) * k(5);
+      const look = basis(yaw, down, 0).f;
+      target = [pos[0] + look[0] * 100, pos[1] + look[1] * 100, pos[2] + look[2] * 100];
     } else {
       const back = 47 * distance;
       const up = (14 - 3 * low) * distance;

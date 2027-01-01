@@ -3,8 +3,8 @@
 A farce about a Cold War bomber pilot who has to stay low. `PLAN.md` is the plan;
 build one milestone at a time and stop for the owner to play it.
 
-Milestone 2 (one whole raid, raid 2, briefing to debrief) is built and waiting for
-that verdict.
+Milestone 3 (the campaign: raids 1 to 4, the B-47, all wing roles, attrition,
+postcards, saving) is built and waiting for that verdict.
 
 ## Rules
 
@@ -17,12 +17,18 @@ that verdict.
 
 - `node tools/serve.mjs`, then open http://localhost:8321.
 - `npm test` runs all of the below.
-- `node tools/rules.mjs` checks the flight, radar and bombsight rules on a flat test field.
-- `node tools/fly.mjs` flies the country with nobody shooting. The steady pilot must
-  get through without losing an engine while working the stick; careless ones must suffer.
-- `node tools/raid.mjs` flies whole raids with scripted crews (`SEEDS=8`; `steady -v`
-  for one with its events). The steady crew wins nearly always, the clumsy one mostly
-  does not, and nothing may hurt with less than 3 seconds' warning.
+- `node tools/rules.mjs` checks the flight, defence, bombsight and campaign rules on a
+  flat test field.
+- `node tools/fly.mjs` flies every raid's country with nobody shooting. The steady
+  pilot must get through without losing an engine while working the stick; careless
+  ones must suffer.
+- `node tools/raid.mjs` flies whole raids with scripted crews (`SEEDS=6`, `RAID=4` for
+  one raid; `steady 'Mole run' 4 -v` for one flight with its events). The steady crew
+  wins nearly always by either route, the clumsy one mostly does not from raid 2 on,
+  and nothing may hurt with less than 3 seconds' warning.
+- `node tools/campaign.mjs` fights whole wars, losses carried over (`SEEDS=32`; `rough -v`
+  for one war). The steady crew finishes without flying a raid twice; the rough one (an
+  ordinary player) sometimes has to fly the night raid again, and still finishes.
 - `node tools/chatter.mjs` does the same with the radio on: no line twice in a raid,
   and small talk under six lines a minute.
 - `node tools/loudness.mjs` renders every sound, tune and voice line: each within 2 dB
@@ -33,16 +39,19 @@ that verdict.
 | Path | What |
 | --- | --- |
 | `src/main.js` | Game loop, modes (title, briefing, warroom, flying, sight, paused, over), controls, what each event sounds and looks like |
-| `src/sim/` | `raid.js` ties together flight (`flight.js`), radar, missiles and flak (`defences.js`), wing and gadgets (`wing.js`) and bombsight (`sight.js`); scripted pilots in `autopilot.js` |
-| `src/world/` | The raid's map (`raid2.js`), heightfield, trees and buildings |
-| `src/gfx/` | Renderer, shaders, camera, particles and props, `stage.js` (things that move), textures |
-| `src/gfx/models/` | B-50, trees, ground objects, war hardware, wing aircraft |
+| `src/sim/` | `raid.js` ties together flight (`flight.js`, the two bombers in `aircraft.js`), radar, missiles, flak, searchlights and MiGs (`defences.js`), wing and gadgets (`wing.js`), what is coming along the route (`outlook.js`), bombsight (`sight.js`) and the flown bombing runs (`attack.js`); hangar, attrition and saving in `campaign.js`; scripted pilots in `autopilot.js` |
+| `src/world/` | The maps (`raid1.js` to `raid4.js`, listed in `raids.js`), heightfield, routes, trees and buildings |
+| `src/gfx/` | Renderer, shaders, each raid's light (`lights.js`), camera, particles and props, `stage.js` (things that move), textures |
+| `src/gfx/models/` | B-50, B-47, trees, ground objects, war hardware, wing aircraft |
 | `src/audio/` | Synthesis and levelling (`dsp.js`), sound catalogue, score, mumbled speech; six-bus mixer and players |
 | `src/text/` | Every spoken and written line |
-| `src/ui/` | Briefing, war room, HUD and navigator's map, bombsight, debrief, tuning panel, and `radio.js`: when the crew speak |
+| `src/ui/` | Briefing, war room, HUD and navigator's map, bombsight and bombing runs, debrief, tuning panel, and `radio.js`: when the crew speak |
 
 ## Conventions
 
+- Radar and missiles read `flight.state.over`, height above the treetops or ground,
+  against a line that comes down with speed (`radarFloor` and `flight.state.pace`);
+  MiGs, physics and effects read `agl`, height above the ground.
 - World axes: x right, y up, z down the map. Metres and seconds. Positive roll
   drops the right wing. The HUD shows feet and knots.
 - The terrain mesh and the collision code split each 16 m cell along the same diagonal.
@@ -51,13 +60,23 @@ that verdict.
 - The sun sits behind the right shoulder so the bomber's shadow falls where you can see it.
 - A new sound goes in `SOUNDS` in `src/audio/sounds.js` with a type; the type sets its
   loudness. No falling sine tones in explosions, and nothing may clip.
-- `fierce` in `raid2.js` sets how quick the gunners and missile crews are.
+- `fierce` in a raid's map sets how quick the gunners and missile crews are.
+- `attack` in a raid's map picks how its silos are bombed (`skip`, `toss` or `string`);
+  without it, the bombsight. The phase and mode are called `sight` either way. `skip`
+  is flown with `flight.step`; `toss` and `string` are aimed (`state.aimed`): the mouse
+  places the ring and `flight.guide` carries the bomber.
+- A new raid is a map file added to `raids.js`, a briefing in `text/briefing.js` and a
+  title blurb in `main.js`; `RAID_COUNT` in `campaign.js` must match.
 
 ## Testing in a browser
 
+`?raid=N` opens any raid with a full hangar and never touches the saved war; use it
+for checks. The title screen's debug buttons do the same, straight to the war room.
+
 `window.mtt` is a hook for checks: `startBriefing()`, `openWarRoom()`, `takeOff()`,
-`skip(seconds, 'steady')` (also `careful`, `clumsy`, `tourist`), `place({ x, y, z })`,
-`look(true)`, `view([right, up, ahead])` (a parked camera, `view(null)` to leave),
-`state` (the flight), `raid.state`, `mode`, `info`, `mixer.setMuted(true)`. A key
-pressed just before `skip` takes effect after it. Setting `mtt.settings` can be saved
-by the panel, so clear the `mind-the-trees` entry in local storage afterwards.
+`skip(seconds, 'steady')` (also `careful`, `rough`, `clumsy`, `tourist`), `finish()`,
+`goTitle()`, `place({ x, y, z })`, `look(true)`, `view([right, up, ahead])` (a parked
+camera, `view(null)` to leave), `state` (the flight), `raid.state`, `campaign`, `mode`,
+`info`, `mixer.setMuted(true)`. A key pressed just before `skip` takes effect after it.
+Setting `mtt.settings` can be saved by the panel, so clear the `mind-the-trees` entry in
+local storage afterwards; the war is saved under `mind-the-trees-campaign`.

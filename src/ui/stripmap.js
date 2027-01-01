@@ -3,7 +3,7 @@
 
 import { paintCountry } from './chart.js';
 
-const SCALE = 0.066;    // pixels a metre
+const SCALE = 0.04;     // pixels a metre: about half a minute of flying ahead
 const Z0 = -700;
 
 export function createStripMap(canvas, world) {
@@ -51,19 +51,45 @@ export function createStripMap(canvas, world) {
       g.fillStyle = colour;
       g.fillRect(x - 3, y - 3, 6, 6);
     };
+    for (const c of map.clouds || []) {
+      const [x, y] = at(c.x, c.z);
+      g.fillStyle = '#ffffff55';
+      g.beginPath();
+      g.arc(x, y, c.r * SCALE, 0, 7);
+      g.fill();
+    }
     for (const r of d.radars) if (r.down <= 0) ring(r, '#24418c', '#3d6ac21c', [5, 4]);
+    for (const lamp of d.lights) {
+      if (lamp.hot) found.add(lamp.id);
+      if (lamp.down <= 0 && (lamp.known || found.has(lamp.id))) ring(lamp, '#8c7a20', lamp.hot ? '#fff6a077' : '#f2e27a1c', [1, 4]);
+    }
     for (const m of d.sams) {
       if (m.lock > 0 || d.missiles.some((v) => v.site === m.id)) found.add(m.id);
-      if (m.down <= 0 && (m.known || found.has(m.id))) ring(m, '#a8261a', m.lock > 0 ? '#ff3a2a55' : '#c8382a26');
+      if (m.down <= 0 && (m.known || found.has(m.id))) ring(m, '#a8261a', m.lock > 0 ? '#ff3a2a55' : '#c8382a26', m.type === 's125' ? [8, 3] : []);
     }
     for (const f of d.flak) {
       if (f.engaged) found.add(f.id);
       if (f.down <= 0 && (f.known || found.has(f.id))) ring(f, '#b4621a', f.engaged ? '#ffa02a66' : '#e8892a38', [2, 3]);
     }
 
+    // Somewhere we have only heard about.
+    g.font = "20px 'Jersey 15', 'Arial Narrow', sans-serif";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const e of [...d.flak, ...d.sams, ...d.lights]) {
+      if (e.known || found.has(e.id) || e.down > 0) continue;
+      // Roughly there, as on the war-room map.
+      const [dx, dz] = { sam: [-150, 200], flak: [100, -150] }[e.kind] || [0, 0];
+      const [x, y] = at(e.x + dx, e.z + dz);
+      g.fillStyle = '#1c2118';
+      g.fillText('?', x + 1, y + 1);
+      g.fillStyle = '#fff';
+      g.fillText('?', x, y);
+    }
+
     // The route.
     g.beginPath();
-    for (let z = s.z - 900; z <= s.z + 2900; z += 100) {
+    for (let z = s.z - 1400; z <= s.z + 4900; z += 100) {
       const [x, y] = at(terrain.routeX(z), z);
       g.lineTo(x, y);
     }
