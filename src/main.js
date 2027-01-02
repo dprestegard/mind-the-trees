@@ -832,6 +832,12 @@ let frames = 0;
 let since = last;
 let info = null;
 
+// Behind the debrief the bomber flies gently to a halt, before the land runs out.
+function lingering() {
+  if (mode !== 'over' || raid.finale) return 1;
+  return Math.max(0, Math.min(1, (world.map.finish + 1400 - raid.state.flight.z) / 700));
+}
+
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -846,7 +852,7 @@ function tick(now) {
   } else {
     if (mode !== 'paused') {
       time += dt;
-      owed += dt;
+      owed += dt * lingering();
       while (owed >= STEP) {
         step();
         owed -= STEP;

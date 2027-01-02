@@ -67,7 +67,7 @@ export function createBriefing(canvas, { speak, caption, click, done }) {
   const SLIDES = {
     title() {
       words('OPERATION', 258, 62, 26);
-      words(raid.name.toUpperCase(), 258, 90, 30, '#9c2a1e');
+      words(raid.name.toUpperCase(), 258, 90, raid.name.length > 20 ? 21 : 30, '#9c2a1e');
       words(`RAID ${['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'][raid.number - 1]}. EYES ONLY. BOTH EYES.`, 258, 112, 12);
       dandelion(196, 134, 1.3, true);
       dandelion(322, 134, 1.3, false);

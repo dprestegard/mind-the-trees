@@ -95,7 +95,7 @@ export function createWarRoom(root, { click, fly }) {
         g.lineTo(px(s.z) + 5, py(s.x) + 4);
         g.lineTo(px(s.z) - 5, py(s.x) + 4);
         g.fill();
-        tag({ s75: 'S-75', s125: 'S-125', s200: 'S-200' }[s.type], px(s.z), py(s.x) - 9, '#ffd0c8');
+        tag({ s125: 'S-125', s200: 'S-200' }[s.type] || 'S-75', px(s.z), py(s.x) - 9, '#ffd0c8');
       } else tag('?', px(s.z + 200), py(s.x - 150) + 7, '#ffd0c8', 26);
     }
     for (const f of map.flak) {
@@ -173,7 +173,7 @@ export function createWarRoom(root, { click, fly }) {
     const list = [
       count(sams.size, 'telegraph pole', 'telegraph poles'),
       count(guns.size, 'gun', 'guns').toLowerCase(),
-      ...(map.lights ? [count(lamps.size, 'searchlight', 'searchlights').toLowerCase()] : []),
+      ...(map.lights?.length ? [count(lamps.size, 'searchlight', 'searchlights').toLowerCase()] : []),
     ];
     const last = list.pop();
     // The height at which each sees you, cruising and flat out.
@@ -277,9 +277,9 @@ export function createWarRoom(root, { click, fly }) {
     const has = (type) => map.sams.some((s) => s.type === type);
     const which = [has('s125') && 'short dashes are the short ones', has('s200') && 'long dashes are the long ones'].filter(Boolean);
     if (map.sams.length) things.unshift(`Red rings: telegraph poles${which.length ? ` (${which.join(', ')})` : ''}.`);
-    if (map.clouds?.length && !map.lights) things.push('White: cloud. Cloud and lakes cool the reactor.');
+    if (map.clouds?.length && !map.lights?.length) things.push('White: cloud. Cloud and lakes cool the reactor.');
     if (map.rail) things.push('The silos are on the railway.');
-    if (map.lights) things.push('Yellow: searchlights. White: mist.');
+    if (map.lights?.length) things.push('Yellow: searchlights. White: mist.');
     legend.textContent = `${things.join(' ')} A question mark is somewhere we have only heard about. Hills hide you.`;
     canvas.width = Math.round((Z1 - Z0) * SCALE);
     canvas.height = Math.round(HALF * 2 * SCALE);

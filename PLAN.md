@@ -4,7 +4,7 @@ A farce about a US bomber wing sent, for no sane reason, to flatten General Pomi
 
 Plan the raid on a war-room map, then fly the lead bomber through it at treetop height.
 
-Status: **milestones 1 to 3 built and approved**; milestone 4 is next. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
+Status: **milestones 1 to 3 built and approved; milestone 4 built**, waiting for the owner to play it. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
 
 Earlier games to read first (copy from them, never edit them):
 - *Get Off My Dacha*: `F:\get-off-my-lawn`. The game is `play/index.html`; its `CLAUDE.md` has a code map and the owner's feedback.
