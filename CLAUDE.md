@@ -4,7 +4,9 @@ A farce about a Cold War bomber pilot who has to stay low. `PLAN.md` is the plan
 build one milestone at a time and stop for the owner to play it.
 
 Milestones 1 to 3 are built and approved. Milestone 4 (raids 5 to 7, the finale and the
-endings) is built and waits for the owner to play it. Milestone 5 is next: Project Pluto.
+endings) is built and waits for the owner to play it. Milestone 5, Project Pluto, has begun: the missile (viewer at
+`/pluto.html`) and free flight over the capital, with its defences (`/pluto-flight.html`), are
+built and played. The film comes next.
 
 ## Rules
 
@@ -22,6 +24,11 @@ endings) is built and waits for the owner to play it. Milestone 5 is next: Proje
 - `node tools/fly.mjs` flies every raid's country with nobody shooting. The steady
   pilot must get through without losing an engine while working the stick; careless
   ones must suffer.
+- `node tools/pluto.mjs` flies the Pluto missile with scripted pilots: its own blast must
+  never catch it unless it doubles back, the river must cool it, a building must be felt,
+  flying low must make new warheads, and a scripted bomber must be able to finish the film.
+- `node tools/pluto-war.mjs` flies it against the capital's defences (`-v`, `SEEDS=4`): at least 3
+  seconds' warning, straight on is hit, a hard turn on the word is not, and everyone can finish.
 - `node tools/raid.mjs` flies whole raids with scripted crews (`SEEDS=16`, `RAID=4` for
   one raid; `steady 'Mole run' 4 -v` for one flight with its events). The steady crew
   wins nearly always by either route, the clumsy one mostly does not from raid 2 on,
@@ -45,6 +52,13 @@ endings) is built and waits for the owner to play it. Milestone 5 is next: Proje
 | `src/world/` | The maps (`raid1.js` to `raid7.js`, listed in `raids.js`), heightfield, routes, trees and buildings |
 | `src/gfx/` | Renderer, shaders, each raid's light (`lights.js`), camera, particles and props, `stage.js` (things that move), `ride.js` (the finale), textures |
 | `src/gfx/models/` | B-50, B-47, B-52, X-6, `late.js` (S-200, train, dacha, big bomb and rider), trees, ground objects, war hardware, wing aircraft |
+| `src/gfx/pluto.js` | The Pluto missile: its metal, fire and smoke shaders, moving parts and boosters. Model in `models/pluto.js`, its own skins in `pluto-skin.js`. Loaded by the two Pluto pages only |
+| `src/gfx/city.js`, `src/gfx/pluto-stage.js` | The capital, its glow and the studio round it; what the viewer and the flight share (target, sky, smoke, last pass) |
+| `src/sim/pluto.js`, `src/world/city.js` | Free flight: steering, warheads, blasts, trail, heat, smashing through; the city as boxes on a street grid |
+| `src/sim/pluto-defences.js`, `src/gfx/pluto-war.js` | The capital's guns, missiles, searchlights and MiGs: the rules, and how they look. Only when `createPluto` gets `shooting: true` |
+| `src/pluto/flight.js` | The flight itself (`pluto-flight.html`): controls, camera, mushroom clouds, instruments, noise |
+| `src/text/pluto.js` | What is said during the flight and when the lights come up |
+| `src/pluto/studio.js` | The missile viewer (`pluto.html`): lights, views and the launch |
 | `src/audio/` | Synthesis and levelling (`dsp.js`), sound catalogue, score, mumbled speech; six-bus mixer and players |
 | `src/text/` | Every spoken and written line |
 | `src/ui/` | Briefing, war room, HUD and navigator's map, bombsight and bombing runs, debrief, the finale and the four endings, tuning panel, and `radio.js`: when the crew speak |
@@ -77,6 +91,11 @@ endings) is built and waits for the owner to play it. Milestone 5 is next: Proje
   (`cloud`, `lake` or null) each step. The Pluto missile can use it as it is.
 - The finale cannot be failed: steering changes the medal and a few jokes, never the
   ending. `ending()` in `campaign.js` picks that from silos popped and aircraft home.
+- The street grid is written twice, in `world/city.js` and in `groundFS` in `gfx/city.js`; so is the
+  river's curve. Change both. `PLUTO`, `LOB`, `BLAST`, `PAINT`, `SMASH` and `GOAL` in `sim/pluto.js` are the feel;
+  `HITS` there and `GUNS`, `SAMS`, `MIGS` and `SIGHT` in `sim/pluto-defences.js` are the danger.
+- Each Pluto skin is two pictures: colour, and a chart (red glow, green polish, blue tilt of
+  the plate). `uShimmer` in the final pass bends the picture behind its exhaust; the raids leave it at zero.
 - A new raid is a map file added to `raids.js`, a briefing in `text/briefing.js` and a
   title blurb in `main.js`; `RAID_COUNT` in `campaign.js` must match.
 
@@ -91,5 +110,10 @@ for checks. The title screen's debug buttons do the same, straight to the war ro
 `gardener`), `place({ x, y, z })`, `look(true)`, `view([right, up, ahead])` (a parked
 camera, `view(null)` to leave), `state` (the flight), `raid.state`, `campaign`, `mode`,
 `info`, `mixer.setMuted(true)`. A key pressed just before `skip` takes effect after it.
+The missile viewer has `window.pluto`: `show({ scene, view, heat, skip })` draws one still
+picture (`scene`: `night`, `red`, `storm`, `noon`; `view`: `side`, `chase`, `tail`, `mouth`,
+`nose`, `back`), `startLaunch()`, `throwOne()`, `run()` to go on.
+Free flight has `window.plutoFlight`: `skip(seconds, (state) => stick)` flies at once and holds the
+picture, `release()` to go on, `place({ x, y, z, yaw })`, `look(true)`, `restart()`, `state`, `flight`.
 Setting `mtt.settings` can be saved by the panel, so clear the `mind-the-trees` entry in
 local storage afterwards; the war is saved under `mind-the-trees-campaign`.

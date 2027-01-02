@@ -43,7 +43,7 @@ for (const [name, s] of Object.entries(SOUNDS)) {
 }
 
 // Explosions of each kind need four versions or more.
-for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast', 'bigblast']) {
+for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast', 'bigblast', 'townburst', 'wallburst']) {
   if (SOUNDS[name].variants < 4) faults.push(`${name}: fewer than four versions`);
 }
 

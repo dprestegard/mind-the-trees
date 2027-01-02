@@ -3,14 +3,14 @@
 
 import { hash2, mix, rng, smooth } from '../world/noise.js';
 
-const canvas = (size) => {
+export const canvas = (size) => {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   return c;
 };
 
 // Value noise that wraps every `period` cells, so textures tile.
-function tileNoise(x, y, period, seed) {
+export function tileNoise(x, y, period, seed) {
   const X = Math.floor(x);
   const Y = Math.floor(y);
   const a = smooth(0, 1, x - X);
@@ -113,7 +113,7 @@ function aluminium(seed, pw = 42, ph = 32) {
 }
 
 // The US star and bar, drawn in metres at (0, 0).
-function insignia(g, r) {
+export function insignia(g, r) {
   const BLUE = '#1f2f6b';
   g.fillStyle = BLUE;
   g.fillRect(-r * 2.1, -r * 0.62, r * 4.2, r * 1.24);
@@ -136,7 +136,7 @@ function insignia(g, r) {
 }
 
 // Run `draw` in a frame at (x, y) with its own scale (negative flips).
-function at(g, x, y, sx, sy, draw) {
+export function at(g, x, y, sx, sy, draw) {
   g.save();
   g.translate(x, y);
   g.scale(sx, sy);

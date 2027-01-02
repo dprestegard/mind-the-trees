@@ -976,6 +976,7 @@ $('fresh').addEventListener('click', newWar);
 for (const b of document.querySelectorAll('[data-raid]')) b.addEventListener('click', () => jump(Number(b.dataset.raid)));
 $('endings').addEventListener('click', showEnding);
 $('last-bomb').addEventListener('click', lastBomb);
+$('pluto').addEventListener('click', () => { window.location.href = 'pluto-flight.html'; });
 $('ending').querySelector('button').addEventListener('click', () => endings.next());
 $('own-war').addEventListener('click', ownWar);
 $('leave').addEventListener('click', goTitle);

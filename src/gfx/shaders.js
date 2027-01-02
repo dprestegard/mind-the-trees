@@ -1,7 +1,7 @@
 // All the GLSL. Scene shaders write colour, and in alpha how strongly that
 // pixel should be dithered: hard in sky, haze and shadow, barely on aircraft.
 
-const COMMON = `
+export const COMMON = `
 precision highp float;
 precision highp int;
 precision highp sampler2DArray;
@@ -30,7 +30,7 @@ vec3 lightAt(vec3 n) {
 }
 `;
 
-const BAYER = `
+export const BAYER = `
 const float BAYER[16] = float[16](.03125, .53125, .15625, .65625, .78125, .28125, .90625, .40625,
   .21875, .71875, .09375, .59375, .96875, .46875, .84375, .34375);
 float bayer(vec2 p) { ivec2 q = ivec2(p) & 3; return BAYER[q.y * 4 + q.x]; }
@@ -49,7 +49,7 @@ float shadowAt(vec3 world) {
 uniform vec3 SHADE;
 `;
 
-const NOISE = `
+export const NOISE = `
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * .1031);
   q += dot(q, q.yzx + 33.33);
@@ -396,11 +396,22 @@ precision highp float;
 ${BAYER}
 uniform sampler2D uScene;
 uniform float uShades, uDither;
+uniform vec4 uShimmer;             // hot air from xy to zw on the picture (0 to 1)
+uniform vec4 uShimmerSize;         // how wide at each end, how strong (0: none), and the time
 in vec2 vUV;
 out vec4 outColor;
 void main() {
   ivec2 size = textureSize(uScene, 0);
-  ivec2 p = min(ivec2(vUV * vec2(size)), size - 1);
+  vec2 at = vUV;
+  if (uShimmerSize.z > 0.) {
+    vec2 square = vec2(float(size.x) / float(size.y), 1.);
+    vec2 a = uShimmer.xy * square, line = uShimmer.zw * square - a, q = vUV * square - a;
+    float t = clamp(dot(q, line) / max(dot(line, line), 1e-5), 0., 1.);
+    float in_ = 1. - smoothstep(.3, 1., length(q - line * t) / mix(uShimmerSize.x, uShimmerSize.y, t));
+    float w = uShimmerSize.w;
+    at += in_ * uShimmerSize.z * vec2(sin(vUV.y * 210. - w * 23.) + sin(vUV.y * 97. + w * 17.), .6 * sin(vUV.x * 180. + w * 19.));
+  }
+  ivec2 p = clamp(ivec2(at * vec2(size)), ivec2(0), size - 1);
   vec4 c = texelFetch(uScene, p, 0);
   float levels = uShades - 1.;
   float nudge = (bayer(vec2(p)) - .5) * clamp(c.a * uDither, 0., 2.);
