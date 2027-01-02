@@ -60,7 +60,12 @@ postcards, saving) is built and waiting for that verdict.
 - The sun sits behind the right shoulder so the bomber's shadow falls where you can see it.
 - A new sound goes in `SOUNDS` in `src/audio/sounds.js` with a type; the type sets its
   loudness. No falling sine tones in explosions, and nothing may clip.
-- `fierce` in a raid's map sets how quick the gunners and missile crews are.
+- `fierce` in a raid's map sets how quick the gunners and missile crews are. How good
+  they are is `FLAK`, `CREW`, `SAM` and the `MIG_` numbers in `defences.js`, and `salvo` is
+  how many missiles a site throws at a time. Turning when the HUD says so must nearly
+  always beat the first S-75, and holding that turn must not beat the second.
+- Tune the danger on the `decent` crew, which weaves, hides and breaks on time: it should
+  lose about 1 engine in raid 1, 2 in raids 2 and 3, and 2 to 3 in raid 4. `raid.mjs` checks it.
 - `attack` in a raid's map picks how its silos are bombed (`skip`, `toss` or `string`);
   without it, the bombsight. The phase and mode are called `sight` either way. `skip`
   is flown with `flight.step`; `toss` and `string` are aimed (`state.aimed`): the mouse

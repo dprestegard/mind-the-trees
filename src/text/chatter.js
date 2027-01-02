@@ -41,6 +41,10 @@ export const LINES = {
     'TELEGRAPH POLE! Get low, or wait and turn hard!', 'Another pole! Coming up!', 'Missile! Missile! Also, missile!',
     'He has thrown another one.', 'Pole. I am no longer counting.',
   ],
+  another: [
+    'And another behind it! Turn for each one!', 'They come in packets, skipper.', 'There is a second helping.',
+    'More behind that one. Do not relax.', 'He has sent its brother.', 'They are queueing.',
+  ],
   lostLow: ['It cannot find us down here. Bless these hedges.', 'Lost us in the vegetables.'],
   lostHill: ['It has lost us behind the hill. Good hill.', 'The hill has taken it.'],
   lostChaff: ['It has gone after the tinsel!', 'Tinsel. It fell for the tinsel.'],
@@ -74,6 +78,10 @@ export const LINES = {
     'Another one. He looks keen.', 'Company, astern. Uninvited.',
   ],
   migfriend: ['MiG going for one of ours! Call the escort.', 'He has picked on one of the others.'],
+  migagain: [
+    'He is coming round again! He has taken it personally.', 'Same one, skipper, back for the rest. Turn when he shoots!',
+    'He has remembered where we live.', 'Round he comes. Somebody should tell him no.',
+  ],
   migmiss: ['Missed! Missed us by a garden.', 'He has gone by, looking puzzled.'],
   miglow: ['He will not come down here among the cabbages.'],
   migcloud: ['Lost him in the soup.'],

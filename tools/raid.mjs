@@ -4,7 +4,7 @@
 //   node tools/raid.mjs steady 'Mole run' 4 -v
 //
 // The steady crew should nearly always get home with a silo, by either route of
-// every raid. Ignoring the war should cost something, and from raid 2 on the
+// every raid. The decent one, a good player, should limp home. Ignoring the war should cost something, and from raid 2 on the
 // clumsy one should mostly fail. Nothing may hurt without three seconds' warning.
 
 import { createRaidPilot, CREWS } from '../src/sim/autopilot.js';
@@ -71,7 +71,7 @@ function checks() {
   for (const map of RAIDS) {
     if (only && map.number !== only) continue;
     console.log(`Raid ${map.number}, ${map.name}`);
-    for (const crew of ['steady', 'careful', 'clumsy', 'tourist']) {
+    for (const crew of ['steady', 'careful', 'decent', 'clumsy', 'tourist']) {
       let won = 0;
       let hurt = 0;
       let flown = 0;
@@ -90,6 +90,11 @@ function checks() {
         won += w;
         flown += n;
         hurt += runs.reduce((a, r) => a + r.engines, 0);
+      }
+      if (crew === 'decent') {
+        const [least, most] = [[0.5, 2], [1, 2.7], [1.2, 3.2], [1.5, 3.7]][map.number - 1];
+        if (hurt / flown < least || hurt / flown > most) wrong(`a good crew should lose ${least} to ${most} engines on raid ${map.number}, not ${(hurt / flown).toFixed(1)}.`);
+        if (won < flown * 0.7) wrong(`a good crew should mostly win raid ${map.number}.`);
       }
       if (crew === 'tourist' && !hurt) wrong(`ignoring the war on raid ${map.number} should cost something.`);
       if (crew === 'clumsy' && map.number > 1 && won > flown * 0.6) wrong(`the clumsy crew should mostly fail raid ${map.number}.`);

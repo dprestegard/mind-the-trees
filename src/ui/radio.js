@@ -150,8 +150,11 @@ export function createRadio(element, speak) {
           navigator(LINES.lock, 2);
           break;
         case 'launch':
-          navigator(e.kind === 's125' ? LINES.shortpole : LINES.launch, URGENT);
-          gunner('missile', 9);
+          if (e.second) navigator(LINES.another, 2);
+          else {
+            navigator(e.kind === 's125' ? LINES.shortpole : LINES.launch, URGENT);
+            gunner('missile', 9);
+          }
           break;
         case 'lit':
           navigator(LINES.lit, URGENT);
@@ -161,7 +164,7 @@ export function createRadio(element, speak) {
           navigator(LINES.dark, 2);
           break;
         case 'mig':
-          navigator(e.friend ? LINES.migfriend : LINES.mig, URGENT);
+          navigator(e.friend ? LINES.migfriend : e.again ? LINES.migagain : LINES.mig, URGENT);
           break;
         case 'migmiss':
           navigator(LINES.migmiss, 2);

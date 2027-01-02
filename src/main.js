@@ -11,6 +11,7 @@ import { createStage } from './gfx/stage.js';
 import { createPilot, createRaidPilot, CREWS, PILOTS } from './sim/autopilot.js';
 import { basis } from './sim/basis.js';
 import { fitWing, loadCampaign, newCampaign, RAID_COUNT, settle, usualWing } from './sim/campaign.js';
+import { arrival } from './sim/defences.js';
 import { createRaid } from './sim/raid.js';
 import { createAttackView, rowCamera } from './ui/attack.js';
 import { createBriefing } from './ui/briefing.js';
@@ -488,7 +489,7 @@ function tones(dt) {
   const d = raid.state.defences;
   toneWait -= dt;
   if (toneWait > 0 || raid.state.flight.phase !== 'fly' || raid.state.phase === 'sight') return;
-  if (d.missiles.some((m) => m.target === 'player' && !m.lost)) {
+  if (d.missiles.some((m) => arrival(m, raid.state.flight) < Infinity)) {
     synth.play.alarm();
     toneWait = 0.3;
   } else if (d.lock > 0.02) {

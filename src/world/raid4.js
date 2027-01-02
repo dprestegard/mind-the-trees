@@ -18,6 +18,7 @@ export const RAID4 = {
   finish: 29000,
   corridor: 440,
   fierce: 1.3,
+  salvo: 3,
   // first: no MiG before this many seconds. patience: seconds of being findable
   // before one comes. wait: between visits.
   migs: { first: 25, patience: 3, wait: 20 },

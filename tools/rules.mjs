@@ -3,7 +3,8 @@
 
 import { B47, B50 } from '../src/sim/aircraft.js';
 import { dusters, fitWing, loadCampaign, newCampaign, settle, usualWing } from '../src/sim/campaign.js';
-import { createDefences, lineOfSight, MIG_CLOSE, radarFloor, UNSEEN_BELOW, WARNING } from '../src/sim/defences.js';
+import { arrival, createDefences, lineOfSight, MIG_CLOSE, MIG_FRESH, radarFloor, UNSEEN_BELOW, WARNING } from '../src/sim/defences.js';
+import { basis } from '../src/sim/basis.js';
 import { createFlight } from '../src/sim/flight.js';
 import { createOutlook } from '../src/sim/outlook.js';
 import { createSight } from '../src/sim/sight.js';
@@ -308,6 +309,13 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
   check('after a long enough look', MIG_CLOSE >= WARNING && straight.state.log.every((h) => h.warned >= WARNING));
   const turning = against(map, { roll: (d) => (d.mig?.phase === 'firing' ? 0.9 : 0) });
   check('turning hard as he fires spoils his aim', turning.count('migmiss') > 0 && !turning.hurt.length);
+  const early = against(map, { roll: (d) => (d.mig ? 0.9 : 0) });
+  check('but one he has watched you make does not', early.hurt.some((h) => h.cause === 'mig') && MIG_CLOSE > MIG_FRESH);
+  // One who misses may come round once more, with as long a look as before.
+  const back = against(map, { seconds: 60, height: 60, roll: (d) => (d.mig?.phase === 'firing' && !d.mig.again ? 0.9 : 0) });
+  const rounds = back.events.filter((e) => e.type === 'mig' && e.again).length;
+  check('a MiG that missed can come back', rounds === 1 && back.hurt.length === 1, `${rounds} rounds, ${back.hurt.length} hits`);
+  check('with fair warning again', back.state.log.every((h) => h.warned >= WARNING), JSON.stringify(back.state.log));
   const escorted = against(map, { escort: true });
   check('with fighters out no MiG comes', !escorted.count('mig') && !escorted.hurt.length);
   {
@@ -322,6 +330,94 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
   // Once one is behind you, skimming a wood hides you from radar but not from him.
   const wooded = against(map, { height: 60, over: (d) => (d.mig ? 10 : 60) });
   check('but his eyes are not fooled by a wood', wooded.hurt.some((h) => h.cause === 'mig') && !wooded.count('miglost'));
+}
+// Hanging on to you: a site's memory, and a missile that has lost sight of you.
+{
+  const site = { sams: [{ id: 'S', type: 's75', x: 1500, z: 0, range: 4000 }] };
+  // Up where it can see you for `up` seconds in every `up + down`.
+  const bobbing = (up, down) => against(site, { seconds: 24, over: (d) => (d.time % (up + down) < up ? 60 : 5), move: false }).count('launch');
+  check('quick glimpses of you add up to a launch', bobbing(1.5, 2) > 0);
+  check('but staying down between them does not', !bobbing(1.5, 12));
+  const ducking = (seconds) => {
+    let since = -1;
+    return against(site, {
+      seconds: 14, move: false,
+      over: (d) => {
+        if (since < 0 && d.missiles[0]?.age > 1) since = d.time;
+        return since >= 0 && d.time - since < seconds ? 5 : 60;
+      },
+    });
+  };
+  check('a missile does not give up at one dip', !ducking(0.9).count('lost'));
+  check('but does if you stay down', ducking(3).count('lost') > 0);
+}
+// The warnings go by arrival().
+{
+  const f = { x: 0, y: 60, z: 0, yaw: 0, pitch: 0, v: 160 };
+  const m = (z, dz, more) => ({ x: 0, y: 60, z, dir: [0, 0, dz], speed: 300, target: 'player', lost: null, ...more });
+  check('a missile ahead and coming is a danger', arrival(m(900, -1), f) < 3);
+  check('one that has gone by is not', arrival(m(-100, -1), f) === Infinity && arrival(m(300, 1), f) === Infinity);
+  check('nor one that is lost, or after somebody else', arrival(m(900, -1, { lost: 'low' }), f) === Infinity && arrival(m(900, -1, { target: {} }), f) === Infinity);
+  check('one chasing from behind is not urgent till it is near', arrival(m(-700, 1), f) > 4 && arrival(m(-200, 1), f) < 2);
+}
+// The guns, and a missile, against a B-50 really being flown.
+{
+  const duel = (map, stick, { craft = B50, seconds = 20, seed = 1, throttle = 0, salvo = 1 } = {}) => {
+    const world = field();
+    world.map = { seed: 3, finish: 60000, radars: [], sams: [], flak: [], lights: [], salvo, ...map };
+    const flight = createFlight(world, craft, { bumps: 0 });
+    const f = flight.state;
+    f.y = 70;
+    const defences = createDefences(world, { seed });
+    let hits = 0;
+    // Only the first salvo counts.
+    for (let i = 0; i < seconds * 60 && !(defences.state.launched >= salvo && !defences.state.missiles.length); i++) {
+      flight.step(1 / 60, { y: 0, throttle, ...stick(f, defences.state) });
+      const along = Math.cos(f.pitch) * f.v;
+      defences.step(1 / 60, {
+        flight: f, velocity: [Math.sin(f.yaw) * along, Math.sin(f.pitch) * f.v, Math.cos(f.yaw) * along],
+        right: basis(f.yaw).r, hurt: () => (hits++, true), shake: () => {},
+      });
+    }
+    return hits;
+  };
+  const guns = { flak: [{ id: 'F', x: 500, z: 1200, range: 1100 }] };
+  const shelled = (stick) => {
+    let hits = 0;
+    for (let seed = 1; seed <= 40; seed++) hits += duel(guns, stick, { seed });
+    return hits;
+  };
+  const straight = shelled(() => ({ x: 0 }));
+  const curve = shelled(() => ({ x: 0.12 }));
+  const weave = shelled((f) => ({ x: Math.sin(f.time * 2.1) * 0.75 }));
+  const counts = `straight ${straight}, curve ${curve}, weave ${weave} in 40`;
+  check(`gunners hit a straight line and a gentle curve (${counts})`, straight > 15 && curve > 12);
+  check('weaving helps, but is not a free pass', weave < straight * 0.75 && weave > 8, counts);
+
+  let dodged = 0;
+  let tries = 0;
+  let careless = 0;
+  let held = 0;
+  for (const craft of [B50, B47]) for (const x of [-900, -400, 400, 900]) for (const z of [2200, 3000]) for (const reaction of [2.2, 2, 1.8]) {
+    const map = { sams: [{ id: 'S', x, z, range: 2300 }] };
+    let turn = 0;
+    const breaking = (f, d) => {
+      const m = d.missiles[0];
+      // The HUD says TURN HARD NOW at 2.4 seconds; a person takes a moment.
+      if (m && !turn && m.age > 1 && Math.hypot(m.x - f.x, m.y - f.y, m.z - f.z) / (m.speed + 60) < reaction) {
+        turn = (m.x - f.x) * Math.cos(f.yaw) - (m.z - f.z) * Math.sin(f.yaw) < 0 ? -1 : 1;
+      }
+      return { x: turn, y: turn ? 0.15 : 0 };
+    };
+    const hit = duel(map, breaking, { craft });
+    turn = 0;
+    if (craft === B50 && duel(map, breaking, { craft, salvo: 2 })) held++;
+    tries++;
+    if (!hit) dodged++;
+    if (duel(map, () => ({ x: 0 }), { craft })) careless++;
+  }
+  check(`turning when told beats a telegraph pole (${dodged} of ${tries}), flying on does not (${tries - careless} of ${tries})`, dodged > tries * 0.85 && careless > tries * 0.7);
+  check(`but holding that one turn does not beat a pair (hit ${held} of ${tries / 2})`, held > tries * 0.25);
 }
 {
   const lamp = { night: true, lights: [{ id: 'L', x: 200, z: 300, range: 1500 }] };

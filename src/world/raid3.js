@@ -16,7 +16,8 @@ export const RAID3 = {
   outStart: 23600,
   finish: 31000,
   corridor: 440,
-  fierce: 1.15,
+  fierce: 1.6,
+  salvo: 3,            // missiles a site throws at a time; 2 is ordinary
 
   waypoints: [
     { x: 0, z: 4000, zMin: 3200, zMax: 5000 },

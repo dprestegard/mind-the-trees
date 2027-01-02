@@ -75,17 +75,19 @@ ring and the bomber flies itself at a steady speed.
 
 | Threat | What helps |
 | --- | --- |
-| S-75, the telegraph pole | Get under the line on the altimeter, or behind a hill. If you are high, wait, then turn hard |
+| S-75, the telegraph pole | Get under the line on the altimeter, or behind a hill. If you are high, wait, then turn hard, once for each missile: they come in twos, and in threes from raid 3 |
 | S-125, the short pole | It sees far lower than the altimeter's line: put a hill between you, or send the radar hunter |
-| Flak | Do not fly straight |
+| Flak | Go around it, silence it, or cross its reach quickly and weave hard. Small wiggles do not fool the gunners |
 | Searchlight | Turn out of the beam, or hide in the mist. Guns are nearly blind to the unlit |
-| MiG | Turn hard as he opens fire, send the fighters, or drop below 90 feet |
+| MiG | Turn hard as he opens fire, not before; he may come round once more. Or send the fighters, or drop below 90 feet |
 
 **Radar and trees.** Radar cannot tell a bomber from a tree, so it measures your
 height from the treetops around you, or from the ground where there are none. Skim
 over a wood and you are hidden; over the fields, come down again. Speed counts too:
 flat out you are seen from about 60 feet up, cruising from 85, and crawling from
 115. The altimeter shows the height the radar reads and where that line is now.
+A missile site remembers you for a few seconds after you drop out of sight, and a
+missile in the air takes over a second to give up, so stay down once you are down.
 MiGs use their eyes, so for them only the ground counts.
 
 The plan for the rest of the game is in [PLAN.md](PLAN.md).
