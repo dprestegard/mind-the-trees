@@ -3,8 +3,8 @@
 A farce about a Cold War bomber pilot who has to stay low. `PLAN.md` is the plan;
 build one milestone at a time and stop for the owner to play it.
 
-Milestone 3 (the campaign: raids 1 to 4, the B-47, all wing roles, attrition,
-postcards, saving) is built and waiting for that verdict.
+Milestones 1 to 3 are built and approved. Milestone 4 is next: raids 5 to 7, the
+B-52, the atomic bomber, the S-200, the train, the finale and the endings.
 
 ## Rules
 
