@@ -4,7 +4,7 @@ A farce about a US bomber wing sent, for no sane reason, to flatten General Pomi
 
 Plan the raid on a war-room map, then fly the lead bomber through it at treetop height.
 
-Status: **milestones 1 to 3 built and approved; milestone 4 built**, waiting for the owner to play it. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
+Status: **milestones 1 to 4 built**, 1 to 3 approved. **Milestone 5 built and approved**: the Pluto missile (`pluto.html`) and free flight with the capital's defences are played, and the owner finds it fun; the film round it (`pluto-flight.html`) has been watched and needs no changes. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
 
 Earlier games to read first (copy from them, never edit them):
 - *Get Off My Dacha*: `F:\get-off-my-lawn`. The game is `play/index.html`; its `CLAUDE.md` has a code map and the owner's feedback.
@@ -136,9 +136,11 @@ Finishing the campaign, with any ending, unlocks it on the title screen. You fly
 
 **None of it happened.** It is General Bunting's film asking Congress for the money, so the rule that nobody dies still holds. The city is a model on a table. Bunting narrates over scratched stock, with a rosy view of fallout. At the end the lights come up and the senators react.
 
-**The city** is invented: onion domes, wedding-cake towers, tower blocks, a river with bridges, and a very large statue of a tomato. Low now means down the boulevards and under the bridges, with buildings where the trees used to be. *(proposed)* Fly too far out and you see the edge of the table and the studio beyond it, and the missile turns itself back.
+**Hitting a building** (agreed for the flying test): it comes down and you go straight through, knocked off line, slower, and with a jump in reactor heat, all by the building's size. It has to hurt: in the first play it had no effect at all. Your own blast does the same. Nothing ends the flight; a reactor too hot for too long throws a warhead by itself.
 
-**The missile is the star, and it must look diabolical.** It gets the most modelling effort of anything in the game: extra detailed, and menacing from every angle. Everything else here is a joke; the missile itself is played completely straight. The shape follows the owner's five reference pictures (2027-01-01); they are other people's work, so they stay out of this repository. Other details are *(proposed)*:
+**The city** is invented: onion domes, wedding-cake towers, tower blocks, a river with bridges, and a very large statue of a tomato. Low now means down the boulevards and under the bridges, with buildings where the trees used to be. Fly too far out (agreed 2027-01-01) and you see the edge of the table and the studio beyond it, and the missile turns itself back.
+
+**The missile is the star, and it must look diabolical.** It gets the most modelling effort of anything in the game: extra detailed, and menacing from every angle. Everything else here is a joke; the missile itself is played completely straight. The shape follows the owner's five reference pictures (2027-01-01); they are other people's work, so they stay out of this repository. The details below were agreed the same day:
 - *Shape*: a very long needle, as big as a locomotive, thickening slowly towards the tail. Small, sharp control fins near the nose, large swept fins at the tail. No cockpit and no face: nobody is in there.
 - *The intake* is the signature: a fat engine pod slung under the rear belly, with a sharp metal spike in the middle of its round, red-lipped mouth. The pod blends into the body and ends in one wide exhaust with a scorched red rim.
 - *Skin*: a blue-black nose cone covering the front third, meeting bare polished metal at a hard line. The metal shows its ring-shaped panels and catches the light of sky and fire. Plain USAF lettering and a star, as if this were all perfectly normal.
@@ -151,23 +153,33 @@ Finishing the campaign, with any ending, unlocks it on the title screen. You fly
 **Flying** is free, unlike the raids: always forward, but every turn is yours. There is no route, wing, gadget or war room.
 
 **Warheads: lob and outrun**
-- You carry twelve *(proposed)*, enough for one every 20 to 25 seconds. Space releases one.
-- It pops upward and bursts a few seconds later, flattening several blocks. You must be clear by then, so you can never double straight back.
-- The blast also clears defences, and its cloud hides you from radar for a while *(proposed)*.
+- You carry twelve at a time. Space releases one. Painting fresh ground makes new ones, faster the lower you fly (added after the first play of free flight, 2027-01-01: twelve ran out in a minute).
+- It pops upward and bursts five seconds later, flattening everything for half a mile, about a fourteenth of the city (made over ten times bigger after the second play, 2027-01-01). Fly straight away and you only feel the wind, which pushes you along; circle and it catches you.
+- The blast also clears defences, and its cloud hides you from radar for a while (agreed 2027-01-01).
 
 **The trail: paint the city**
 - Ground you pass low over glows, and stays glowing. The lower you fly, the brighter and wider the stripe.
 - Defences under it go quiet: the crews find a reason to be elsewhere.
 - Crossing your own trail heats the reactor, as speed heats the atomic bomber in raid 7. So the city slowly fills with places you would rather not go, and a good run is a planned set of loops.
-- *(proposed)* Flying low along the river cools you.
+- Flying low along the river cools you (agreed 2027-01-01).
 
 **Defences** are everything from the campaign at once, in rings that thicken towards the centre. At this speed a missile behind you can't catch up; the danger is ahead. The 3-second warning still applies, so each is announced from further out.
 
-**Damage** *(proposed)*: there is only one engine to lose. A bad hit or a building makes the film snap, and Bunting splices it and carries on a little further back. The third snap ends the showing early.
+Built 2027-01-01 (numbers in `sim/pluto-defences.js`), played by the owner ("fun"):
 
-**The finish.** When the last warhead has gone, the missile itself is the next one. Pick a final target and dive into it. White screen, film flapping on the reel, lights up.
+- 77 guns, 14 S-75 sites and 37 searchlights on the roofs, and two S-200s outside the town. Bring the house down, or paint the street, and the crew is gone.
+- Radar sees you above about 200 feet, less when fast. Low, or in a warhead's cloud, missiles lose you.
+- A missile gives at least 3 seconds (S-200: 5). The screen says TURN when turning works. Straight on is always a hit; a hard turn held is not.
+- MiGs come head on in pairs from 40 seconds in.
+- A hit costs speed, aim and reactor heat, like a building. It never ends the flight.
 
-**The score** is the share of the city painted, the targets flattened and the final dive, given as the sum Congress votes you *(proposed)*.
+**Damage** never ends the showing (decided 2027-01-01): a hit costs speed, aim and heat. The film snapping, and ending early at the third snap, was offered twice and left out.
+
+**The finish** (built 2027-01-01; the owner asked for a way to end it). When 85% of the city is down, only the palace matters: it stands up to every warhead, and the missile itself is the last one. Fly into it. Everything goes, and the camera draws back until you see the table, its legs and the studio lamps going out. White screen, film flapping on the reel, lights up.
+
+**The score** is the share of the city painted, the targets flattened and the final dive, given as the sum Congress votes you (agreed 2027-01-01). Senators Crumb, Fitch, Ransom and Pym react one by one to what you did, then vote. The best sum is kept on the title screen, apart from the saved war. Under $200 million is a small sum; $420 million is everything.
+
+**The film** (built 2027-01-01, approved 2027-01-02): a countdown and title cards, the launch, the flight with Bunting talking over it, the table, the committee. The opening can be skipped and is shown once per visit. The worn film look can be switched off on the pause card.
 
 ## Attrition without corpses
 
@@ -267,8 +279,8 @@ Each ends with something you play and judge before the next begins.
 
 - **Balance:** a steady scripted player should finish the campaign nearly every time with about half the wing left. A clumsy one should lose some raids from raid 4 on, yet still reach an ending.
 - **Fairness:** no hit without at least 3 seconds' warning; every raid winnable by at least two clearly different routes.
-- **Bonus level:** a steady scripted player reaches the final dive nearly every time. A clumsy one sometimes runs out of film. No spot where a turn can't save you from your own blast.
-- **Speed:** 60 frames a second at 1080p on integrated graphics, with the busiest scene measured, including several mushroom clouds over the painted city.
+- **Bonus level:** a steady scripted player reaches the final dive nearly every time. Everyone can finish; the clumsy are voted less. No spot where a turn can't save you from your own blast.
+- **Speed:** 60 frames a second at 1080p on the owner's own computer (weaker machines don't matter), with the busiest scene measured, including several mushroom clouds over the painted city.
 - **Sound:** the loudness check passes, and you listen to a busy minute at each milestone. A script can't hear tom-toms.
 - **Look:** screenshots of every model and raid, reviewed each milestone.
 

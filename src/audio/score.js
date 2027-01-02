@@ -165,6 +165,22 @@ const CADENCE = {
   snare: [[0, 1], [1, 0.3], [1.5, 0.3], [2, 0.75], [3, 0.3], [3.25, 0.22], [3.5, 0.3], [3.75, 0.22]],
 };
 
+// For General Bunting's film: a newsreel that is pleased about everything, and
+// what it turns into for the last reel. Both are ours.
+const NEWSREEL = {
+  tune: tune(`C5:1 C5:1 C5:1 E5:1 | G5:3 E5:1 | F5:1 E5:1 D5:1 F5:1 | E5:4 | D5:1 D5:1 D5:1 F#5:1 | A5:3 F#5:1 | G5:1 B4:1 C5:1 D5:1 | G4:4 |
+    A5:2 F5:2 | C5:1 F5:1 A5:2 | G5:2 E5:2 | C5:1 E5:1 G5:2 | F#5:1 G5:1 A5:1 F#5:1 | D5:2 A4:2 | G5:1 F5:1 E5:1 D5:1 | B4:2 G4:2 |
+    C5:1 C5:1 C5:1 E5:1 | G5:3 E5:1 | A5:1 G5:1 F5:1 A5:1 | G5:4 | F5:1 F5:1 A5:1 F5:1 | E5:1 G5:1 C5:2 | D5:1 E5:1 D5:1 B4:1 | C5:3 -:1`),
+  chords: 'C C G7 C D7 D7 G7 G F F C C D7 D7 G7 G7 C C F C F C G7 C'.split(' ').map((c) => [c]),
+  bar: 4, bass: [0, 2], pah: [1, 3], snare: [[0, 1], [0.5, 0.3], [1, 0.4], [2, 0.8], [2.5, 0.3], [3, 0.4], [3.5, 0.3]],
+};
+const LASTREEL = {
+  tune: tune(`A4:1 A4:1 C5:1 A4:1 | E5:3 D5:1 | C5:1 B4:1 A4:1 C5:1 | B4:4 | A4:1 A4:1 C5:1 E5:1 | A5:3 G5:1 | F5:1 E5:1 D5:1 F5:1 | E5:4 |
+    F5:1 F5:1 F5:1 A5:1 | G5:2 E5:2 | D5:1 D5:1 D5:1 F5:1 | E5:2 C5:2 | B4:1 C5:1 D5:1 E5:1 | F5:1 G#5:1 B5:2 | A5:2 G#5:2 | A5:4`),
+  chords: 'Am Am Dm E Am Am Dm E7 F C Dm Am E E7 E7 Am'.split(' ').map((c) => [c]),
+  bar: 4, bass: [0, 1, 2, 3], pah: [0.5, 1.5, 2.5, 3.5], snare: [[0, 1], [0.5, 0.4], [1, 0.5], [1.5, 0.4], [2, 0.9], [2.5, 0.4], [3, 0.5], [3.25, 0.4], [3.5, 0.5], [3.75, 0.4]],
+};
+
 // song, seconds an eighth note, who plays, and how loud the whole thing is.
 const theme = (song, eighth, parts, target = TARGETS.music, extra = {}) => ({ song, eighth, parts, target, ...extra });
 
@@ -184,6 +200,10 @@ export const THEMES = {
   // Down on the last bomb, hat in hand; then what was in the missile.
   ride: theme(MARCH, 0.15, { melody: ['brass', 1], octave: ['fife', 0.4], bass: ['tuba', 0.9], pah: ['horn', 0.5], snare: 0.5, drum: 0.6 }, -21),
   seeds: theme(WALTZ, 0.26, { melody: ['chime', 0.9], under: ['pad', 0.5], bass: ['pad', 0.3] }, -23),
+  // Bunting's film, and the committee that has to sit through it.
+  newsreel: theme(NEWSREEL, 0.16, { melody: ['brass', 1], octave: ['fife', 0.35], bass: ['tuba', 0.9], pah: ['horn', 0.45], snare: 0.4, drum: 0.5 }, -24),
+  lastreel: theme(LASTREEL, 0.135, { melody: ['brass', 1], bass: ['tuba', 0.9], pah: ['horn', 0.5], snare: 0.5, drum: 0.6 }, -22),
+  hearing: theme(MARCH, 0.34, { melody: ['accordion', 0.8], bass: ['tuba', 0.8], pah: ['accordion', 0.2] }, -28),
   // What the villages are playing.
   band: theme(RUSSIAN, 0.22, { melody: ['accordion', 0.9], bass: ['tuba', 0.9], pah: ['accordion', 0.35], drum: 0.5 }, -28),
 };

@@ -10,6 +10,7 @@ import { LOOPS, render, renderLoop, SOUNDS, TARGETS } from '../src/audio/sounds.
 import { CAST, mumble } from '../src/audio/speech.js';
 import * as chatter from '../src/text/chatter.js';
 import { ENDINGS } from '../src/text/ending.js';
+import { NARRATION, SENATE } from '../src/text/pluto.js';
 
 const TOLERANCE = 2;
 const PEAK = 0.9;
@@ -43,7 +44,7 @@ for (const [name, s] of Object.entries(SOUNDS)) {
 }
 
 // Explosions of each kind need four versions or more.
-for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast', 'bigblast']) {
+for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast', 'bigblast', 'townburst', 'wallburst']) {
   if (SOUNDS[name].variants < 4) faults.push(`${name}: fewer than four versions`);
 }
 
@@ -63,6 +64,9 @@ const lines = [
   ...Object.keys(chatter.CALLS).flatMap((kind) => chatter.callLines(kind === 'several' ? ['flak', 's75'] : [kind], 'right').map((t) => ['navigator', t])),
   ...Object.values(chatter.FINALE).flat().map((t) => ['pilot', t]),
   ...Object.values(ENDINGS).flatMap((e) => e.cards.map((c) => [c.who, c.line])),
+  ...Object.values(NARRATION).flatMap((n) => n.lines.map((t) => ['bunting', t])),
+  ...SENATE.talk.flatMap(({ who, lines: all }) => all.map(([, t]) => [who, t])),
+  ...SENATE.verdicts.map((v) => [v.who, v.line]),
   ...Object.keys(CAST).map((who) => [who, 'Testing, testing. One, two.']),
 ];
 let voices = 0;

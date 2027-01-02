@@ -79,6 +79,57 @@ function siloPop(r) {
   return out;
 }
 
+// The tail of a film going round and round on a full reel.
+function filmFlap(r) {
+  const out = buffer(3.4);
+  for (let t = 0.02; t < 3.3; t += between(r, 0.082, 0.09)) {
+    add(out, burst(r, 0.035, 'bandpass', between(r, 1500, 2300), 1.6, 0.001, 5), between(r, 0.7, 1), t);
+    add(out, burst(r, 0.05, 'bandpass', between(r, 340, 460), 2, 0.002, 5), 0.7, t + 0.012);
+  }
+  return out;
+}
+
+// The one beep on the leader, two seconds before the picture.
+const leaderBeep = () => hold(tone('sine', 0.14, 1000), 0.004, 0.01);
+// The cinema's own projector, going round.
+function projectorLoop() {
+  const r = rng(1957);
+  const out = buffer(3);
+  for (let i = 0; i < 72; i++) {
+    const t = i / 24 + 0.004;
+    add(out, burst(r, 0.022, 'bandpass', between(r, 1700, 2300), 2, 0.001, 5), i % 2 ? 0.6 : 1, t);
+    add(out, burst(r, 0.018, 'bandpass', between(r, 700, 900), 2, 0.001, 5), 0.7, t + 0.019);
+  }
+  return add(out, filter(noise(3, r), 'bandpass', 420, 0.7), 0.05).slice(0, Math.round(3 * RATE));
+}
+// The senators' adding machine, and its bell.
+function addingMachine(r) {
+  const out = buffer(0.2);
+  add(out, burst(r, 0.05, 'bandpass', between(r, 1200, 1700), 2, 0.001, 5), 1);
+  return add(out, burst(r, 0.09, 'bandpass', between(r, 420, 560), 2, 0.001, 5), 1, 0.045);
+}
+
+// Straight through a block of flats: a slab of a thud, then masonry going every way.
+function wallBurst(r) {
+  const out = buffer(2.6);
+  add(out, burst(r, 0.9, 'lowpass', between(r, 75, 110), 0.9, 0.002, 3), 3.4);
+  add(out, burst(r, 1.2, 'lowpass', slide(between(r, 2600, 3800), 160, 0.9), 0.6, 0.001, 4.5), 1.3);
+  scatter(out, r, 46, 0.02, 0.5, () => burst(r, between(r, 0.02, 0.09), 'bandpass', between(r, 400, 2600), 2.6, 0.001));
+  return scatter(out, r, 34, 0.5, 1.9, () => burst(r, between(r, 0.02, 0.07), 'bandpass', between(r, 300, 1700), 3, 0.001).map((v) => v * 0.4));
+}
+
+// A warhead over the town: a crack, then a roar that will not stop, rolling
+// back off everything that is still standing. All noise, no tones.
+function townBurst(r) {
+  const out = buffer(7.5);
+  add(out, burst(r, 0.2, 'highpass', between(r, 600, 1100), 0.7, 0.001, 6), 0.9);
+  add(out, burst(r, 7.2, 'lowpass', slide(between(r, 1500, 2100), 70, 4.5), 0.6, 0.004, 4.2), 1.2);
+  add(out, burst(r, 6.5, 'lowpass', between(r, 62, 84), 0.8, 0.03, 3.6), 3.6);
+  for (let i = 0; i < 4; i++) add(out, burst(r, 3.2, 'lowpass', slide(between(r, 420, 760), 80, 2.4), 0.6, 0.3, 4), 0.6 - i * 0.1, 0.7 + i * between(r, 0.6, 0.9));
+  // Brickwork, arriving.
+  return scatter(out, r, 60, 0.9, 5.5, () => burst(r, between(r, 0.02, 0.08), 'bandpass', between(r, 300, 1900), 2.5, 0.001).map((v) => v * 0.5));
+}
+
 // ---- things going wrong with the aeroplane ----
 
 function crunch(r, variant) {
@@ -455,6 +506,11 @@ export const SOUNDS = {
   lamp: sound('mechanism', 'weapons', 6, 2, lampClunk),
   spray: sound('mechanism', 'weapons', 5, 2, spray),
   bigblast: sound('silo', 'explosions', 10, 4, bigBlast),
+  leader: sound('interface', 'interface', 8, 1, leaderBeep),
+  adding: sound('interface', 'interface', 6, 4, addingMachine),
+  filmflap: sound('mechanism', 'interface', 8, 1, filmFlap),
+  wallburst: sound('blast', 'explosions', 9, 5, wallBurst),
+  townburst: sound('silo', 'explosions', 10, 4, townBurst),
   longlaunch: sound('launch', 'weapons', 9, 3, longLaunch),
   chuff: sound('whoosh', 'engines', 2, 5, chuff),
   whistle: sound('warning', 'weapons', 7, 2, whistle),
@@ -528,6 +584,35 @@ function jetLoop(index) {
   return out;
 }
 
+// The Pluto missile: air being torn in strips, for ever.
+function ramjetLoop() {
+  const seconds = 4;
+  const r = rng(211);
+  const cut = (samples) => seamless(samples.subarray(Math.round(0.2 * RATE)), 0.2);
+  const body = cut(filter(noise(seconds + 0.4, r), 'lowpass', 900, 0.6));
+  const tear = cut(filter(noise(seconds + 0.4, r), 'bandpass', 2100, 0.8));
+  const grip = cut(filter(noise(seconds + 0.4, r), 'lowpass', 42, 0.7));
+  const deep = cut(filter(noise(seconds + 0.4, r), 'lowpass', 120, 0.8));
+  const out = new Float32Array(body.length);
+  for (let i = 0; i < out.length; i++) out[i] = body[i] * 0.9 + deep[i] * 1.6 + tear[i] * Math.min(1.6, (grip[i] * 16) ** 2) * 0.7;
+  return out;
+}
+
+// And under it something that is not air: two notes that do not agree, and a
+// slow throb that never quite keeps time.
+function wrongLoop() {
+  const seconds = 8;
+  const out = buffer(seconds);
+  // Whole cycles in eight seconds, so there is no seam.
+  for (const [f, gain] of [[41, 0.5], [43.625, 0.5], [58, 0.34], [61.125, 0.3]]) add(out, filter(tone('saw', seconds, f), 'lowpass', 330, 0.8), gain);
+  for (const [f, gain] of [[233, 0.1], [246.875, 0.1], [329.5, 0.05]]) add(out, tone('sine', seconds, f), gain);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / RATE / seconds;
+    out[i] *= 0.62 + 0.24 * Math.sin(t * 2 * Math.PI * 5) + 0.14 * Math.sin(t * 2 * Math.PI * 13);
+  }
+  return out;
+}
+
 export const LOOPS = {
   jet0: { type: 'engine', make: () => jetLoop(0) },
   jet1: { type: 'engine', make: () => jetLoop(1) },
@@ -535,6 +620,9 @@ export const LOOPS = {
   engine1: { type: 'engine', make: () => engineLoop(1) },
   engine2: { type: 'engine', make: () => engineLoop(2) },
   engine3: { type: 'engine', make: () => engineLoop(3) },
+  ramjet: { type: 'engine', make: ramjetLoop },
+  wrong: { type: 'engine', make: wrongLoop },
+  projector: { type: 'interface', make: projectorLoop },
   wind: { type: 'air', make: windLoop },
   rumble: { type: 'rumble', make: rumbleLoop },
 };

@@ -23,8 +23,8 @@ export function createSynth(mixer) {
   }
 
   // Get the rest ready a few at a time, so nothing stops to be made mid-flight.
-  function prepare() {
-    const list = Object.entries(SOUNDS).flatMap(([name, s]) => Array.from({ length: s.variants }, (_, v) => [name, v]));
+  function prepare(names = Object.keys(SOUNDS)) {
+    const list = names.map((name) => [name, SOUNDS[name]]).flatMap(([name, s]) => Array.from({ length: s.variants }, (_, v) => [name, v]));
     const next = () => {
       const item = list.shift();
       if (!item) return;
@@ -55,20 +55,22 @@ export function createSynth(mixer) {
 
   // ---- the continuous bed ----
 
+  // One sound going round and round, silent until somebody turns it up.
+  function loop(name) {
+    const { ctx } = mixer;
+    const source = ctx.createBufferSource();
+    source.buffer = mixer.make(renderLoop(name), RATE);
+    source.loop = true;
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    const panner = ctx.createStereoPanner();
+    source.connect(level).connect(panner).connect(mixer.bus.engines);
+    source.start(0, Math.random() * source.buffer.duration * 0.9);
+    return { source, level, panner };
+  }
+
   function startBed() {
     if (bed || !mixer.ctx) return;
-    const ctx = mixer.ctx;
-    const loop = (name) => {
-      const source = ctx.createBufferSource();
-      source.buffer = mixer.make(renderLoop(name), RATE);
-      source.loop = true;
-      const level = ctx.createGain();
-      level.gain.value = 0;
-      const panner = ctx.createStereoPanner();
-      source.connect(level).connect(panner).connect(mixer.bus.engines);
-      source.start(0, Math.random() * source.buffer.duration * 0.9);
-      return { source, level, panner };
-    };
     const engines = Object.keys(LOOPS).filter((n) => n.startsWith('engine')).map((name) => ({ ...loop(name), alive: true, cough: 0 }));
     const jets = ['jet0', 'jet1'].map(loop);
     bed = { engines, jets, was: 0, wind: loop('wind'), rumble: loop('rumble') };
@@ -174,6 +176,14 @@ export function createSynth(mixer) {
     lamp: (pan, dist = 300) => fire('lamp', { pan, gain: (500 / Math.max(500, dist)) ** 0.5 }),
     spray: simple('spray'),
     bigblast: bang('bigblast', 260),
+    wallburst: (pan, weight) => fire('wallburst', { pan, rate: 1.25 - weight * 0.3, gain: 0.75 + weight * 0.3 }),
+    // Heard all over town, and it takes its time getting to you.
+    townburst: (pan, dist) => fire('townburst', { pan, gain: (1500 / Math.max(1500, dist)) ** 0.5, rate: 0.82, delay: Math.min(1.6, dist / 1400) }),
+    farblast: (pan) => fire('farblast', { pan, gain: 1 }),
+    filmflap: simple('filmflap'),
+    leader: simple('leader'),
+    adding: simple('adding'),
+    bell: () => fire('clang', { gain: 0.5, rate: 1.6 }),
     longlaunch: (pan, dist) => fire('longlaunch', { pan, gain: (800 / Math.max(800, dist)) ** 0.5 }),
     chuff: (pan, dist, rate = 1) => fire('chuff', { pan, rate, gain: (160 / Math.max(160, dist)) ** 0.8 }),
     whistle: (pan, dist) => fire('whistle', { pan, gain: (400 / Math.max(400, dist)) ** 0.5 }),
@@ -191,5 +201,5 @@ export function createSynth(mixer) {
     flakburst: bang('flakburst', 70),
   };
 
-  return { startBed, update, hush, play };
+  return { startBed, update, hush, play, loop, prepare };
 }

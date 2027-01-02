@@ -16,6 +16,11 @@ export const CAST = {
   fighter: { pitch: 126, sway: 0.3, syllable: 0.074, mouth: [720, 1400], radio: 3600 },
   // You, for once.
   pilot: { pitch: 142, sway: 0.32, syllable: 0.09, mouth: [620, 1300], radio: 4000 },
+  // The Senate committee.
+  crumb: { pitch: 92, sway: 0.22, syllable: 0.19, mouth: [500, 900], radio: 4200 },
+  fitch: { pitch: 212, sway: 0.16, syllable: 0.1, mouth: [620, 1700], radio: 4200 },
+  ransom: { pitch: 128, sway: 0.34, syllable: 0.11, mouth: [640, 1150], radio: 4200 },
+  pym: { pitch: 74, sway: 0.1, syllable: 0.24, mouth: [420, 760], radio: 4200 },
   duster: { pitch: 188, sway: 0.38, syllable: 0.16, mouth: [500, 1300], radio: 1900 },
 };
 
