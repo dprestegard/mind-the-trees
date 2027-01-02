@@ -245,7 +245,7 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       const troubled = d.lock > 0.15 || d.lit || d.flak.some((g) => g.engaged);
       if (mig && !st.wing.escorting) want = ready('fighter');
       if (want < 0 && (worst || d.lock > 0.3) && !st.wing.jamming) want = ready('jammer');
-      if (want < 0 && ((worst && soonest > 2) || mig)) want = ready('decoy');
+      if (want < 0 && worst && soonest > 1.2) want = ready('decoy');
       if (want < 0 && troubled) want = ready('hunter');
       if (want < 0 && (worst || troubled)) want = ready('duster');
       if (want >= 0 && Math.floor(t * 4) !== Math.floor((t - dt) * 4)) out.order = want;

@@ -419,6 +419,8 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       return false;
     };
 
+    for (const radar of state.radars) radar.down = Math.max(0, radar.down - dt);
+
     let lock = 0;
     for (const sam of state.sams) {
       sam.down = Math.max(0, sam.down - dt);

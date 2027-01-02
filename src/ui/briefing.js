@@ -177,7 +177,7 @@ export function createBriefing(canvas, { speak, caption, click, done }) {
       rect(228, 90, 40, 6, '#7a5438');
       words('♪ ♫ ♪', 282, 62, 16, '#9c2a1e');
       words('KEYS 1 2 3: YOUR WING. SPACE: TINSEL.', 258, 148, 12);
-      words('A LIT CARD MEANS NOW. EARLY IS FINE.', 258, 161, 12, '#9c2a1e');
+      words('CARD LIT? PRESS. EARLY IS FINE.', 258, 161, 12, '#9c2a1e');
     },
     crabgrass() {
       words('THE WORD', 258, 36, 18, '#9c2a1e');

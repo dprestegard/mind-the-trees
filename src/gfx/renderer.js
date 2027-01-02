@@ -24,6 +24,12 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 
 const CHUNK = 32;          // terrain cells on a side
 const PATCH = 256;         // metres of woodland per draw
+// Metres from the camera over which each tree, by itself, hands over to the
+// next level of detail. Both are drawn in between, so nothing jumps.
+const NEAR_FADE = [300, 400];
+const FAR_FADE = [740, 880];
+const BUSH_FADE = [900, 1100];    // bushes thin out to nothing
+const LAST_FADE = [2.05, 2.3];    // and all trees, in units of the fog distance
 const LINE_STEP = 8;
 const PARTICLE_FLOATS = 12;
 const MAX_PARTICLES = 4600;
@@ -41,7 +47,7 @@ export function createRenderer(canvas, firstWorld) {
     terrain: program(gl, S.terrainVS, S.terrainFS),
     sky: program(gl, S.skyVS, S.skyFS),
     model: program(gl, S.modelVS, S.modelFS),
-    tree: program(gl, S.treeVS, S.modelFS),
+    tree: program(gl, S.treeVS, S.treeFS),
     particle: program(gl, S.particleVS, S.particleFS),
     beam: program(gl, S.beamVS, S.beamFS),
     shadow: program(gl, S.shadowVS, S.shadowFS),
@@ -192,16 +198,22 @@ export function createRenderer(canvas, firstWorld) {
     const key = `${Math.floor(tree.x / PATCH)},${Math.floor(tree.z / PATCH)}`;
     let patch = patches.get(key);
     if (!patch) {
-      patch = {
-        centre: [(Math.floor(tree.x / PATCH) + 0.5) * PATCH, tree.y, (Math.floor(tree.z / PATCH) + 0.5) * PATCH],
-        radius: PATCH * 0.75,
-        kinds: [[], [], [], []],
-      };
+      patch = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity], kinds: [[], [], [], []] };
       patches.set(key, patch);
     }
     patch.kinds[tree.type].push(tree);
+    const { lo, hi } = patch;
+    lo[0] = Math.min(lo[0], tree.x - tree.r);
+    lo[1] = Math.min(lo[1], tree.y);
+    lo[2] = Math.min(lo[2], tree.z - tree.r);
+    hi[0] = Math.max(hi[0], tree.x + tree.r);
+    hi[1] = Math.max(hi[1], tree.y + tree.h);
+    hi[2] = Math.max(hi[2], tree.z + tree.r);
   }
   for (const patch of patches.values()) {
+    // A sphere round every treetop, up the hills included, for culling.
+    patch.centre = patch.lo.map((v, i) => (v + patch.hi[i]) / 2);
+    patch.radius = Math.hypot(...patch.hi.map((v, i) => v - patch.lo[i])) / 2;
     patch.kinds = patch.kinds.map((list, type) => {
       if (!list.length) return null;
       const data = new Float32Array(list.length * 7);
@@ -516,19 +528,37 @@ export function createRenderer(canvas, firstWorld) {
     gl.uniform1f(t.u.uGlow, 0);
     gl.uniform1f(t.u.uAlpha, 1);
     gl.uniform1f(t.u.uWeight, 0.3);
+    // For each level of detail: comes in from x to y metres off, goes out from z to w.
+    const bands = [
+      [-2, -1, ...NEAR_FADE],
+      [...NEAR_FADE, ...FAR_FADE],
+      [...FAR_FADE, fog * LAST_FADE[0], fog * LAST_FADE[1]],
+    ];
+    const bushBands = [bands[0], bands[1], [...FAR_FADE, ...BUSH_FADE]];
     let drawnTrees = 0;
     let treeTris = 0;
     for (const patch of patches.values()) {
       if (!visible(patch.centre, patch.radius)) continue;
-      const d = Math.hypot(patch.centre[0] - camera.pos[0], patch.centre[2] - camera.pos[2]) - PATCH / 2;
-      const lod = d < 260 ? 0 : d < 700 ? 1 : 2;
-      for (const kind of patch.kinds) {
-        if (!kind || (kind.type === 3 && d > 900)) continue;
-        gl.bindVertexArray(treeVao(kind, lod));
-        const verts = treeModels[kind.type][lod].count;
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, verts, kind.count);
-        drawnTrees += kind.count;
-        treeTris += (verts / 3) * kind.count;
+      // The shortest and longest way to any tree in the patch.
+      const { lo, hi, kinds } = patch;
+      const [cx, , cz] = camera.pos;
+      const nearest = Math.hypot(Math.max(lo[0] - cx, cx - hi[0], 0), Math.max(lo[2] - cz, cz - hi[2], 0));
+      const farthest = Math.hypot(Math.max(cx - lo[0], hi[0] - cx), Math.max(cz - lo[2], hi[2] - cz));
+      for (const kind of kinds) {
+        if (!kind) continue;
+        let seen = false;
+        for (let lod = 0; lod < 3; lod++) {
+          const band = (kind.type === 3 ? bushBands : bands)[lod];
+          if (farthest <= band[0] || nearest >= band[3]) continue;
+          // The shader drops whichever of these trees are out of this band.
+          gl.uniform4fv(t.u.uFade, band);
+          gl.bindVertexArray(treeVao(kind, lod));
+          const verts = treeModels[kind.type][lod].count;
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, verts, kind.count);
+          treeTris += (verts / 3) * kind.count;
+          seen = true;
+        }
+        if (seen) drawnTrees += kind.count;
       }
     }
 

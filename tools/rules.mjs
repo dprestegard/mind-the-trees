@@ -373,7 +373,8 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
     flak: [{ id: 'F1', x: 600, z: 6000, range: 950, known: true }, { id: 'F2', x: -600, z: 16000, range: 950, known: false }],
   };
   const terrain = { routeX: () => 0, groundAt: () => 0 };
-  const flyAlong = (presses, until, roles = ['jammer', 'hunter', 'decoy']) => {
+  // lockAt: where along the way their radar starts locking.
+  const flyAlong = (presses, until, { roles = ['jammer', 'hunter', 'decoy'], lockAt = Infinity } = {}) => {
     const defences = createDefences({ map, terrain });
     const outlook = createOutlook(terrain, defences);
     const wing = createWing({ map, terrain }, { wing: roles, gadget: 'chaff' });
@@ -382,6 +383,7 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
     const events = [];
     for (let i = 0; f.z < until; i++) {
       f.z += 2.5;
+      if (f.z >= lockAt) defences.state.lock = 0.3;
       const out = outlook.calls(1 / 60, f);
       const ctx = { flight: f, velocity: [0, 0, 150], defences, ahead: outlook.ahead(f) };
       const press = presses.find((p) => !p.done && f.z >= p.z);
@@ -405,20 +407,97 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
   const early = flyAlong([{ z: 3000, slot: 0 }], 12000);
   const started = early.of('order')[0];
   check('the jammer told early waits', early.at(3100)[0].mode === 'standby' && early.of('standby').length === 1);
-  check('and starts as the pole comes into reach', started && started.z > 8500 && started.z < 9300, `z ${started?.z}`);
+  check('and does not go just because the pole is near', early.at(10000)[0].mode === 'standby' && !started);
+  const went = flyAlong([{ z: 3000, slot: 0 }], 12000, { lockAt: 9500 }).of('order')[0];
+  check('but the moment the radar locks', went && went.z >= 9500 && went.z < 9505, `z ${went?.z}`);
 
-  const soonest = flyAlong([{ z: 100, slot: 0 }], 12000);
-  check('however early it is told', soonest.at(200)[0].mode === 'standby' && soonest.of('order')[0]?.z > 8500, `${soonest.at(200)[0].mode} ${soonest.of('order')[0]?.z}`);
+  const soonest = flyAlong([{ z: 100, slot: 0 }], 12000, { lockAt: 9500 });
+  check('however early it is told', soonest.at(200)[0].mode === 'standby' && soonest.of('order')[0]?.z >= 9500, `${soonest.at(200)[0].mode} ${soonest.of('order')[0]?.z}`);
+  const towed = flyAlong([{ z: 3000, slot: 2 }], 12000, { lockAt: 9500 });
+  check('the decoy waits the same way', towed.at(3100)[2].mode === 'standby' && towed.of('order')[0]?.z >= 9500, `${towed.at(3100)[2].mode} ${towed.of('order')[0]?.z}`);
 
   const hunt = flyAlong([{ z: 500, slot: 1 }], 6000);
   const dive = hunt.of('order')[0];
   check('the hunter told early waits for the gun, not the radar', hunt.at(600)[1].mode === 'standby' && dive && hunt.at(dive.z)[1].target === 'F1', `${hunt.at(600)[1].mode} ${dive && hunt.at(dive.z)[1].target}`);
 
+  // Only a pole about: nothing for the hunter to do until it locks.
+  const pole = (presses, lockAt) => {
+    const alone = { ...map, flak: [] };
+    const defences = createDefences({ map: alone, terrain });
+    const wing = createWing({ map: alone, terrain }, { wing: ['hunter'], gadget: 'chaff' });
+    const outlook = createOutlook(terrain, defences);
+    const f = { x: 0, y: 20, z: 0, v: 150, yaw: 0, pitch: 0, roll: 0, agl: 17 };
+    let went = null;
+    for (let press = true; f.z < 12000 && went === null; press = false) {
+      f.z += 2.5;
+      if (f.z >= lockAt) defences.state.sams[0].lock = 0.3;
+      const events = [];
+      wing.step(1 / 60, { flight: f, velocity: [0, 0, 150], defences, ahead: outlook.ahead(f) }, { order: press ? 0 : null }, events);
+      if (events.some((e) => e.type === 'order')) went = f.z;
+    }
+    return { went, quiet: defences.state.sams[0].down > 0 };
+  };
+  const stalk = pole(true, 9500);
+  check('the hunter waits for a pole to lock', stalk.went >= 9500 && stalk.went < 9505, `z ${stalk.went}`);
+  check('and the radar is off the moment it sets out', stalk.quiet);
+
   const off = flyAlong([{ z: 3000, slot: 0 }, { z: 4000, slot: 0 }], 12000);
   check('a second press calls it off', off.of('cancel').length === 1 && off.of('order').length === 0 && off.at(12000 - 5)[0].mode === 'follow');
 
-  check('a card lights when its moment is near', !calm.at(3000)[0].prompt && /pole/.test(calm.at(8500)[0].prompt || ''), `${calm.at(8500)[0].prompt}`);
+  check('a card lights when its moment is near', !calm.at(3000)[0].prompt && /pole \d+ s/.test(calm.at(8500)[0].prompt || ''), `${calm.at(8500)[0].prompt}`);
+  check('and stays lit all the while you are in reach', calm.at(9400)[0].prompt === 'pole' && calm.at(12000)[0].prompt === 'pole', `${calm.at(9400)[0].prompt}`);
   check('and the hunter\'s says what it would dive on', /guns/.test(calm.at(3500)[1].prompt || ''), `${calm.at(3500)[1].prompt}`);
+}
+
+// An order given late, with a pole already on its way to a sitting bomber.
+{
+  const sent = (role) => {
+    const world = field();
+    world.map = { seed: 3, radars: [], sams: [{ id: 'S', x: 1500, z: 0, range: 4000 }], flak: [], lights: [] };
+    const defences = createDefences(world, { seed: 2 });
+    const wing = createWing(world, { wing: [role], gadget: 'chaff' });
+    const f = { x: 0, y: 60, z: 0, agl: 60, v: 120, yaw: 0, pitch: 0, roll: 0 };
+    const events = [];
+    const hurt = [];
+    let ordered = false;
+    let lit = null;
+    for (let i = 0; i < 20 * 60; i++) {
+      const ctx = {
+        flight: f, velocity: [0, 0, 0], right: [1, 0, 0], defences, ahead: [], jamming: false, dust: false, escort: false,
+        popped: wing.popped, lure: wing.lure, hurt: (x, cause) => (hurt.push(cause), true), shake: () => {},
+      };
+      const press = !ordered && defences.state.missiles.length > 0;
+      wing.step(1 / 60, ctx, { order: press && role ? 0 : null }, events);
+      if (press) {
+        ordered = true;
+        lit = wing.state.slots[0].mode;
+      }
+      events.push(...defences.step(1 / 60, ctx));
+      if (ordered && !defences.state.missiles.length) break;
+    }
+    return { hurt, events, wing, lit };
+  };
+  check('a pole nobody answers hits', sent(null).hurt.includes('missile'));
+  const decoy = sent('decoy');
+  check('a decoy sent late still takes it', decoy.lit === 'active' && !decoy.hurt.length && decoy.events.some((e) => e.type === 'pop'), JSON.stringify(decoy.hurt));
+  const hunter = sent('hunter');
+  check('and a hunter sent late switches its radar off', !hunter.hurt.length && hunter.events.some((e) => e.type === 'lost' && e.why === 'off'), JSON.stringify(hunter.hurt));
+
+  // Border radar comes back on, the same as everything else the hunter visits.
+  const world = field();
+  world.map = { seed: 3, radars: [{ id: 'R', x: 500, z: 0, range: 4000 }], sams: [], flak: [], lights: [] };
+  const defences = createDefences(world, { seed: 2 });
+  const f = { x: 0, y: 60, z: 0, agl: 60, v: 120, yaw: 0, pitch: 0, roll: 0 };
+  defences.silence(defences.state.radars[0], 5);
+  for (let i = 0; i < 8 * 60; i++) defences.step(1 / 60, { flight: f, velocity: [0, 0, 0], right: [1, 0, 0], hurt: () => false, shake: () => {} });
+  check('a silenced border radar comes back', defences.state.radars[0].down === 0 && defences.state.seen);
+
+  // A second pole after the same balloon must not take the aeroplane with it.
+  const { wing } = sent('decoy');
+  const slot = wing.state.slots[0];
+  const events = [];
+  wing.popped(slot, events);
+  check('a burst balloon does not lose you the decoy', !slot.lost && !events.some((e) => e.type === 'winglost'));
 }
 
 if (failures) process.exit(1);

@@ -44,6 +44,7 @@ export const LINES = {
   lostLow: ['It cannot find us down here. Bless these hedges.', 'Lost us in the vegetables.'],
   lostHill: ['It has lost us behind the hill. Good hill.', 'The hill has taken it.'],
   lostChaff: ['It has gone after the tinsel!', 'Tinsel. It fell for the tinsel.'],
+  lostOff: ['He has switched off, and the pole has gone for a walk.', 'No radar, no aim. It is just wandering.'],
   airburst: ['That one was close. My tea is on the ceiling.', 'Very loud. Very near. No complaints otherwise.'],
   flakwarn: ['Guns ahead. Do not fly straight!', 'More guns. Wriggle, skipper.', 'Flak. You know what to do. Wobble.'],
   flakhit: ['They have hit us with a small and rude shell.'],
