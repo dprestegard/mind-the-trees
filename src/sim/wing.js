@@ -3,19 +3,20 @@
 
 import { clamp, rng } from '../world/noise.js';
 import { basis, toWorld } from './basis.js';
+import { CALL_AT } from './outlook.js';
 
 export const ROLES = {
   jammer: {
     name: 'Jammer', what: 'Plays a gramophone at them. Missile radar locks slowly and missiles wobble.',
-    active: 18, cooldown: 20,
+    active: 18, cooldown: 28,
   },
   hunter: {
-    name: 'Radar hunter', what: 'Dives on the nearest radar or gun. It goes quiet for a while.',
-    active: 9, cooldown: 22,
+    name: 'Radar hunter', what: 'Dives on the nearest radar or gun. A radar switches off the moment it sets out.',
+    active: 9, cooldown: 32,
   },
   decoy: {
-    name: 'Decoy', what: 'Tows an inflatable which missiles much prefer to you.',
-    active: 16, cooldown: 18,
+    name: 'Decoy', what: 'Tows an inflatable which missiles much prefer to you, even one already on its way.',
+    active: 16, cooldown: 28,
   },
   fighter: {
     name: 'Fighters', what: 'Keep the MiGs busy. While they are out, no MiG can get at you.',
@@ -23,7 +24,7 @@ export const ROLES = {
   },
   duster: {
     name: 'Crop duster', what: 'All HQ could find. Sprays something. It works, slightly.',
-    active: 11, cooldown: 22,
+    active: 11, cooldown: 28,
   },
 };
 
@@ -37,11 +38,14 @@ const MINDS = {
   jammer: ['s75', 's125'], decoy: ['s75', 's125'], duster: ['flak', 's75', 's125'],
   hunter: ['flak', 's75', 's125', 'light'],
 };
-const HOLDS = ['jammer', 'hunter', 'duster'];   // an early order waits for its moment
+// An early order waits for its moment. Not the fighters: nothing calls a MiG
+// ahead of time, so there is no moment to plan for.
+const HOLDS = ['jammer', 'hunter', 'decoy', 'duster'];
 const CALLED = { flak: 'guns', s75: 'pole', s125: 'pole', light: 'lamp' };
-const SOON = 10;        // seconds ahead at which a card lights up
-const HUNT_SOON = 20;   // the hunter has further to go
 export const HUNT_REACH = 4200;
+const LATE = 1;         // seconds from you at which a missile can no longer be tempted
+const TEMPTING = 0.85;  // how often a missile prefers the inflatable
+const HUNT_LEAD = 6;    // seconds short of a gun or lamp that a waiting hunter sets out
 
 // Where each of the three keeps station: right, up, ahead.
 const STATION = [[-62, 9, -34], [62, 12, -48], [-12, 20, -96]];
@@ -68,45 +72,70 @@ export function createWing(world, plan, { seed = 1 } = {}) {
   let chaffWait = 0;
   const trail = [];       // where you have been, for the others to follow
 
-  const coming = (role, ctx, within) => (ctx.ahead || []).find((e) => MINDS[role].includes(e.kind) && e.seconds <= within);
-  const missileUp = (d) => d.missiles.some((m) => m.target === 'player' && !m.lost);
+  const coming = (role, ctx) => (ctx.ahead || []).some((e) => MINDS[role].includes(e.kind));
+  const yours = (m) => m.target === 'player' && !m.lost;
+  const missileUp = (d) => d.missiles.some(yours);
   const firing = (d) => d.flak.some((g) => g.engaged);
+  // Still time for the decoy to take this one off you?
+  const temptable = (m, f) => yours(m) && Math.hypot(m.x - f.x, m.y - f.y, m.z - f.z) > m.speed * LATE;
+  const tempting = (ctx) => ctx.defences.state.missiles.some((m) => temptable(m, ctx.flight));
 
-  // What the hunter would dive on: whatever is on your route and in reach,
-  // those already after you first. Failing that, a radar.
+  // What the hunter would dive on: whoever has a missile up for you, else
+  // whatever is on your route and in reach, those already after you first.
+  // Failing that, a radar.
   function quarry(ctx) {
     const f = ctx.flight;
+    const d = ctx.defences.state;
+    const near = (site) => Math.hypot(site.x - f.x, site.z - f.z) <= HUNT_REACH;
+    const shooter = d.sams.find((s) => s.down <= 0 && near(s) && d.missiles.some((m) => m.site === s.id && yours(m)));
+    if (shooter) return { threat: { site: shooter, kind: shooter.type, shown: true, seconds: 0 }, target: shooter, shooting: true };
     const busy = (e) => (e.site.lock > 0 || e.site.engaged || e.site.hot ? 0 : 1);
     const threat = (ctx.ahead || [])
-      .filter((e) => Math.hypot(e.site.x - f.x, e.site.z - f.z) <= HUNT_REACH)
+      .filter((e) => near(e.site))
       .sort((a, b) => busy(a) - busy(b) || a.seconds - b.seconds)[0];
     return { threat, target: threat ? threat.site : ctx.defences.huntable(f, HUNT_REACH) };
   }
 
-  // Why it is worth pressing that key now, in a word or two, or nothing.
+  // "pole 12 s" for one on its way, "pole" once you are where it can reach.
+  const called = (e) => (e.seconds > 0 ? `${CALLED[e.kind]} ${Math.ceil(e.seconds)} s` : CALLED[e.kind]);
+
+  // Why it is worth pressing that key now, in a word or two, or nothing. A lit
+  // card must never be a lie: pressing it does something, at once or in time.
   function advice(role, ctx) {
     const d = ctx.defences.state;
-    if (role === 'fighter') return d.mig && d.mig.phase !== 'leaving' ? 'MiG!' : null;
+    if (role === 'fighter') return d.mig && d.mig.phase !== 'leaving' && !d.mig.fired ? 'MiG!' : null;
     if (role === 'hunter') {
-      const { threat } = quarry(ctx);
+      const { threat, shooting } = quarry(ctx);
+      if (shooting) return 'missile';
       if (!threat || !threat.shown) return null;
       const e = threat.site;
       if (e.lock > 0 || e.engaged || e.hot) return CALLED[threat.kind];
-      return threat.seconds > 0 && threat.seconds <= HUNT_SOON ? `${CALLED[threat.kind]} ${Math.ceil(threat.seconds)} s` : null;
+      return threat.seconds <= CALL_AT ? called(threat) : null;
     }
-    if (missileUp(d)) return 'missile';
+    // Nothing sprayed or played will turn the duster's hand to a missile in
+    // the air, and the decoy cannot tempt one that has all but arrived.
+    if (role === 'jammer' && missileUp(d)) return 'missile';
+    if (role === 'decoy' && tempting(ctx)) return 'missile';
     if (d.lock > 0.05) return 'locking';
     if (role === 'duster' && firing(d)) return 'guns';
-    const next = (ctx.ahead || []).find((e) => e.shown && MINDS[role].includes(e.kind) && e.seconds > 0 && e.seconds <= SOON);
-    return next ? `${CALLED[next.kind]} ${Math.ceil(next.seconds)} s` : null;
+    const next = (ctx.ahead || []).find((e) => e.shown && MINDS[role].includes(e.kind) && e.seconds <= CALL_AT);
+    return next ? called(next) : null;
   }
 
-  // Has the moment a waiting aircraft was waiting for arrived?
+  // Has the moment a waiting aircraft was waiting for arrived? That is when
+  // the radar starts locking. Guns and lamps do not lock, and the hunter has
+  // further to go, so for those it sets out a little short of their reach.
   function due(role, ctx) {
-    if (role === 'hunter') return !!quarry(ctx).threat;
+    if (role === 'hunter') {
+      const { threat, shooting } = quarry(ctx);
+      if (!threat) return false;
+      const e = threat.site;
+      if (shooting || e.lock > 0.05 || e.engaged || e.hot) return true;
+      return (threat.kind === 'flak' || threat.kind === 'light') && threat.seconds <= HUNT_LEAD;
+    }
     const d = ctx.defences.state;
-    if (missileUp(d) || d.lock > 0.05 || (role === 'duster' && firing(d))) return true;
-    return !!coming(role, ctx, 2);
+    if (d.lock > 0.05 || (role === 'duster' && firing(d))) return true;
+    return role === 'decoy' ? tempting(ctx) : missileUp(d);
   }
 
   function launch(w, ctx, events) {
@@ -119,10 +148,21 @@ export function createWing(world, plan, { seed = 1 } = {}) {
       }
       w.target = target;
       w.struck = false;
+      // They hear it coming and switch off, so anything in the air from there
+      // loses its way. Guns have nothing to switch off until it arrives.
+      if (target.kind !== 'flak') ctx.defences.silence(target, ROLES.hunter.active);
     }
     w.mode = 'active';
     w.t = ROLES[w.role].active;
-    if (w.role === 'decoy') w.at = { x: w.x, y: w.y, z: w.z };
+    if (w.role === 'decoy') {
+      w.at = { x: w.x, y: w.y, z: w.z };
+      for (const m of ctx.defences.state.missiles) {
+        if (temptable(m, ctx.flight) && R() < TEMPTING) {
+          m.target = w;
+          m.best = Infinity;
+        }
+      }
+    }
     events.push({ type: 'order', slot: w.index, role: w.role, target: w.target?.kind });
   }
 
@@ -143,8 +183,7 @@ export function createWing(world, plan, { seed = 1 } = {}) {
       return;
     }
     // Too early? Then it waits, however long, if there is anything to wait for.
-    const ready = w.role === 'hunter' ? !!quarry(ctx).threat : !!advice(w.role, ctx);
-    if (HOLDS.includes(w.role) && !ready && coming(w.role, ctx, Infinity)) {
+    if (HOLDS.includes(w.role) && !due(w.role, ctx) && coming(w.role, ctx)) {
       w.mode = 'standby';
       events.push({ type: 'standby', slot: i, role: w.role });
       return;
@@ -192,9 +231,9 @@ export function createWing(world, plan, { seed = 1 } = {}) {
   // else? No MiG picks on the fighters: dealing with MiGs is what they are for.
   function lure(at, chance, hunter = 'missile') {
     const balloon = state.floating.find((b) => !b.popped);
-    if (balloon && chance() < 0.85) return balloon;
+    if (balloon && chance() < TEMPTING) return balloon;
     const decoy = state.slots.find((w) => w.role === 'decoy' && w.mode === 'active' && !w.lost);
-    if (decoy && chance() < 0.85) return decoy;
+    if (decoy && chance() < TEMPTING) return decoy;
     const spare = state.slots.filter((w) => w.role && !w.lost && w.mode === 'follow'
       && !(hunter === 'mig' && w.role === 'fighter'));
     if (spare.length && chance() < 0.3) {
@@ -223,7 +262,8 @@ export function createWing(world, plan, { seed = 1 } = {}) {
       target.mode = 'cooldown';
       target.t = ROLES.decoy.cooldown;
       events.push({ type: 'pop', x: target.at.x, y: target.at.y, z: target.at.z, decoy: true });
-    } else lose(target, events);
+    } else if (target.role !== 'decoy' || target.mode !== 'cooldown') lose(target, events);
+    // Anything else after a decoy whose rubber has already gone finds nothing.
   }
 
   function step(dt, ctx, commands, events) {
@@ -263,7 +303,7 @@ export function createWing(world, plan, { seed = 1 } = {}) {
       if (w.lost) continue;
       if (w.mode === 'standby') {
         if (due(w.role, ctx)) launch(w, ctx, events);
-        else if (!coming(w.role, ctx, Infinity)) w.mode = 'follow';
+        else if (!coming(w.role, ctx)) w.mode = 'follow';
       } else if (w.mode !== 'follow') {
         w.t -= dt;
         if (w.t <= 0) {

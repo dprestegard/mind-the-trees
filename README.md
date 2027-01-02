@@ -35,9 +35,13 @@ debug buttons on the title screen, or add `?raid=3` (or 1 to 4) to the address.
 
 **Warnings.** The navigator calls each gun, pole and searchlight about twenty seconds
 before it can reach you, and the bar at the top has a tick for each (grey: nobody
-knows what it is). A wing card lights up when pressing its key would help. Press
-early and the gramophone, radar hunter or crop duster waits for the right moment;
-press again to call it off.
+knows what it is). A wing card lights up when pressing its key would help, from the
+navigator's call until you are past. Press early and the aircraft waits until their
+radar starts locking (the hunter also goes for a gun or searchlight just before you
+reach it); press again to call it off. Fighters go at once, as nothing calls a MiG
+ahead of time. Press late and it still counts: the decoy
+pulls a missile already in the air, and a radar switches off the moment the hunter
+sets out.
 
 **War room.** Drag the four yellow points to lay your route. Red and dashed circles
 are what they can see and shoot with; a "?" is something nobody has been able to

@@ -174,7 +174,7 @@ export function createRadio(element, speak) {
           navigator(LINES.migchased, 2);
           break;
         case 'lost':
-          navigator(e.why === 'chaff' ? LINES.lostChaff : e.why === 'hill' ? LINES.lostHill : LINES.lostLow, 2);
+          navigator(LINES[{ chaff: 'lostChaff', hill: 'lostHill', off: 'lostOff' }[e.why] || 'lostLow'], 2);
           break;
         case 'airburst':
           if (e.missile && !e.missile.lost) navigator(LINES.airburst);
