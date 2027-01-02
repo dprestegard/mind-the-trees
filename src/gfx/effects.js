@@ -344,8 +344,10 @@ export function createEffects(world, craft) {
       const z = (chase?.train?.z ?? rail.start + 620) + 266;
       if (Math.abs(z - state.z) < 2400 && !world.terrain.inTunnel(z)) {
         const fast = chase?.train ? 1 : 0.35;
+        // Off to the far side of the line from you, or it would hide the wagons.
+        const lee = chase?.train ? (state.x > world.terrain.railX(state.z) ? -34 : 34) : 0;
         add({
-          x: world.terrain.railX(z) + spread(0.5), y: world.terrain.bedAt(z) + 8.5, z, vx: spread(2), vy: 9 + rnd() * 4, vz: fast * 30,
+          x: world.terrain.railX(z) + spread(0.5), y: world.terrain.bedAt(z) + 8.5, z, vx: lee + spread(2), vy: (lee ? 16 : 9) + rnd() * 4, vz: fast * (lee ? 75 : 30),
           life: 2.6 + rnd(), size: 1.8, grow: 4.4, alpha: 0.8, color: pick([[0.9, 0.88, 0.86], [0.5, 0.47, 0.48], [0.72, 0.7, 0.7]]), drag: 1.2,
         });
       }

@@ -679,7 +679,8 @@ function step() {
   if (pilot) commands = pilot(STEP, s);
   else {
     commands = {
-      x: input.x, y: input.y, throttle: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), ...pressed,
+      // Moving a ring about on the train is not flying: up is always further on.
+      x: input.x, y: raid.state.sight?.style === 'chase' && settings.invert ? -input.y : input.y, throttle: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), ...pressed,
       aimX: aim.x, aimZ: aim.z,
     };
     clearPressed();
@@ -796,7 +797,10 @@ function draw(dt) {
   } else {
     // On an aimed run the camera watches the silo (the middle one of a row).
     let focus = null;
-    if (run && st.sight.aimed && style !== 'hot') {
+    if (run && style === 'chase') {
+      const at = st.sight.wagons[1];
+      focus = [at.x, world.terrain.bedAt(at.z), at.z];
+    } else if (run && st.sight.aimed && style !== 'hot') {
       const silo = world.map.silos[st.sight.style === 'string' ? 1 : st.sight.index];
       focus = [silo.x, world.terrain.groundAt(silo.x, silo.z), silo.z];
     }

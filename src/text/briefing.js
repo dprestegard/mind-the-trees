@@ -48,7 +48,7 @@ export const BRIEFINGS = {
     { slide: 'title', line: 'Nobody has slept. Sit down. Stand up. There is a patch on the croquet lawn.' },
     { slide: 'patch', line: 'A brown patch. By the third hoop. It was green on Tuesday. I have put a guard on it.' },
     { slide: 'everyone', line: 'He will have everything out today. Long poles, short poles, guns, his cousin. So we send everybody too.' },
-    { slide: 'train', line: 'And he has put the silos on a train. A TRAIN. Chase it up the line, and mind the tunnels. Dismissed. Not you, Patch.', hold: 7 },
+    { slide: 'train', line: 'And he has put the silos on a train. A TRAIN. Their lids come up one at a time. Put one in whichever is open. Dismissed. Not you, Patch.', hold: 7 },
   ],
   7: [
     { slide: 'title', line: 'There is no reason for this one. You have stopped asking, and I am grateful.' },

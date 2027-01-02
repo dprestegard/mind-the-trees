@@ -277,7 +277,7 @@ check('string: started late it misses the first', ragged.results[0] === 'miss' &
 }
 
 // The train.
-function pursue({ seed = 3, press = (c) => c.now, height = 0 } = {}) {
+function pursue({ seed = 3, press = (c) => c.now, hand } = {}) {
   const ground = field();
   Object.assign(ground.terrain, { railX: (z) => Math.sin(z / 900) * 60, bedAt: () => 0, inTunnel: (z) => z > 3000 && z < 3200 });
   const rail = { start: 1000, end: 9000, tunnels: [{ z: 3100, length: 200, h: 40 }] };
@@ -288,7 +288,7 @@ function pursue({ seed = 3, press = (c) => c.now, height = 0 } = {}) {
   let steps = 0;
   for (; steps < 60 * 90 && !chase.state.done; steps++) {
     const input = runStick(chase, flight.state, ground.terrain, held);
-    if (height) input.y = Math.max(-0.6, Math.min(0.8, (height - flight.state.agl) / 30 - flight.state.pitch * 2.5));
+    hand?.(input, chase.state);
     input.release = press(chase.cue(), chase.state);
     events.push(...chase.step(1 / 60, input));
   }
@@ -297,12 +297,27 @@ function pursue({ seed = 3, press = (c) => c.now, height = 0 } = {}) {
 {
   let hits = 0;
   for (let seed = 1; seed <= 8; seed++) hits += pursue({ seed }).state.hit.filter(Boolean).length;
-  check(`chase: waiting for the word gets the wagons (${hits} of 24)`, hits >= 22);
-  const shut = pursue({ press: (c) => c.on && !c.open && Math.abs(c.dist) < 20 });
+  check(`chase: waiting for the word gets every wagon (${hits} of 24)`, hits === 24);
+  // Seen, thought about, and pressed most of a second later.
+  const slow = () => {
+    let since = 0;
+    return (c) => (since = c.now ? since + 1 / 60 : 0) > 0.8;
+  };
+  let late = 0;
+  for (let seed = 1; seed <= 8; seed++) late += pursue({ seed, press: slow() }).state.hit.filter(Boolean).length;
+  check(`chase: so does a slow hand (${late} of 24)`, late === 24);
+  // Green, and then the lid starts to shut before the bomb is down.
+  const last = pursue({ press: (c) => c.now && c.left < 0.1 });
+  check('chase: a bomb let go at the last moment still counts', last.state.hit.every(Boolean) && !last.types.includes('clang'), last.state.hit.join());
+  const shut = pursue({ press: (c, a) => !a.open && a.caught && c.on });
   check('chase: on a shut lid it only clangs', shut.types.includes('clang') && shut.state.hit.every((v) => !v), shut.state.hit.join());
-  const high = pursue({ height: 90, press: (c) => c.open && !c.dark && Math.abs(c.dist) < 20 && c.across < 15 });
-  check('chase: from too high it clangs as well', high.types.includes('clang') && high.state.hit.every((v) => !v));
-  const idle = pursue({ press: () => false });
+  const wide = pursue({ hand: (input) => (input.x = 1), press: (c) => c.open });
+  check('chase: beside the line it only digs', wide.types.includes('crater') && wide.state.hit.every((v) => !v));
+  const keen = pursue({ press: (c, a) => !a.caught });
+  check('chase: nothing drops until it has caught up', !keen.types.includes('release'));
+  let most = 0;
+  const idle = pursue({ press: () => false, hand: (input, a) => (most = Math.max(most, a.wagons.filter((w) => w.lid > 0.5).length)) });
+  check('chase: one lid at a time, and plenty of them', most === 1 && idle.state.opened >= 6, `${most} at once, ${idle.state.opened} in all`);
   check('chase: never dropping, the train gets away, and it ends', idle.state.done && idle.types.includes('passed') && idle.types.includes('tunnel'), `${idle.seconds.toFixed(0)} s`);
 }
 

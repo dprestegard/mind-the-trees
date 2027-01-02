@@ -67,11 +67,11 @@ endings) is built and waits for the owner to play it. Milestone 5 is next: Proje
   how many missiles a site throws at a time. Turning when the HUD says so must nearly
   always beat the first S-75, and holding that turn must not beat the second.
 - Tune the danger on the `decent` crew, which weaves, hides and breaks on time: it should
-  lose about 1 engine in raid 1, 2 in raids 2 and 3, 2 to 3 in raid 4, about 4 of 8 in raids 5 and 6,
+  lose about 1 engine in raid 1, 2 in raids 2 and 3, 2 to 3 in raid 4, about 3 of 8 in raids 5 and 6,
   and about 1 of 4 in raid 7, where the heat is the danger. `raid.mjs` checks it.
 - `attack` in a raid's map picks how its silos are bombed (`skip`, `toss`, `string`, `chute`, `chase` or `hot`);
   without it, the bombsight. The phase and mode are called `sight` either way. `skip`
-  and `chase` are flown with `flight.step`; the others are aimed (`state.aimed`): the mouse
+  is flown with `flight.step`; the others are aimed (`state.aimed`): the mouse
   places the ring and `flight.guide` carries the bomber.
 - `heat.js` knows nothing of raid 7: give it a load (0 to 1) and what is cooling it
   (`cloud`, `lake` or null) each step. The Pluto missile can use it as it is.

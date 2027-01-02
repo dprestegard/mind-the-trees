@@ -97,7 +97,7 @@ async function checks() {
         hurt += runs.reduce((a, r) => a + r.engines, 0);
       }
       if (crew === 'decent') {
-        const [least, most] = [[0.5, 2], [1, 2.7], [1.2, 3.2], [1.5, 3.7], [1.5, 5], [1.5, 5], [0.7, 3]][map.number - 1];
+        const [least, most] = [[0.5, 2], [1, 2.7], [1.2, 3.2], [1.5, 3.7], [1.5, 5], [1.5, 4], [0.7, 3]][map.number - 1];
         if (hurt / flown < least || hurt / flown > most) wrong(`a good crew should lose ${least} to ${most} engines on raid ${map.number}, not ${(hurt / flown).toFixed(1)}.`);
         if (won < flown * 0.7) wrong(`a good crew should mostly win raid ${map.number}.`);
       }

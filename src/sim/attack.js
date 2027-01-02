@@ -7,8 +7,8 @@
 //   toss    you aim it: the mouse moves the ring, pull up when told, and drop as
 //           the ring walks onto the silo
 //   string  you aim it: one press, then a row of bombs along all three silos
-//   chute   you aim it: one huge bomb a silo, on a parachute. The ring does not
-//           know about the wind, so drop upwind, then get clear of the bang
+//   chute   you aim it: one huge bomb a silo, on a parachute. The wind
+//           carries it well away from the ring, so drop upwind, then get clear of the bang
 //
 // The train of raid 6 is in chase.js and the one hot pass of raid 7 in hot.js.
 
@@ -35,7 +35,7 @@ export const RUNS = {
   string: { reach: 280, wide: 26, start: 1600, height: 65, fall: 1.7, speed: 140, bombs: 13, spacing: 46, early: 180 },
   // wind: metres a second, least and most. flee: seconds after letting go in which
   // to start getting clear.
-  chute: { reach: 150, long: 95, wide: 30, start: 1500, height: 105, fall: 6.5, speed: 130, climb: 0.2, wind: [6.5, 9.5], flee: 3.4 },
+  chute: { reach: 270, long: 95, wide: 34, start: 1500, height: 105, fall: 6.5, speed: 130, climb: 0.2, wind: [6.5, 9.5], flee: 3.4 },
 };
 
 export const AIM = 120;          // metres the ring moves, from the middle of the mouse's travel to one end
@@ -67,6 +67,7 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     pulled: -1,              // and how long ago it was done, if it has been
     wind: null,              // for a parachute: { x, z } metres a second, and `side` across the run
     fleeing: false,          // and whether you have begun to get clear of it
+    off: null,               // by how much a parachute missed: { along, across }
   };
   let gust = 0;
   // An aimed run, measured along the line it is flown on and to the right of it.
@@ -85,7 +86,7 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
   });
 
   function set(i) {
-    Object.assign(state, { index: i, t: 0, result: null, after: 0, released: false, bombs: [], left: 0, called: false, pulled: -1, fleeing: false });
+    Object.assign(state, { index: i, t: 0, result: null, after: 0, released: false, bombs: [], left: 0, called: false, pulled: -1, fleeing: false, off: null });
     const row = style === 'string';
     const first = silos[0];
     const last = silos[silos.length - 1];
@@ -201,6 +202,8 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     const to = outcome === 'miss' ? blown : targets[state.index];
     drop(to.x, to.z, outcome);
     if (state.wind) Object.assign(state.bombs[0], { chute: 0, ring: { ...state.ring } });
+    // How far past it, and how far to the right of it, she comes down.
+    if (state.wind && !hit) state.off = { along: -c.dist, across: -c.across };
   }
 
   function move(b, h, events) {

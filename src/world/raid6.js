@@ -16,9 +16,9 @@ export const RAID6 = {
   outStart: 25200,
   finish: 32000,
   corridor: 440,
-  fierce: 1.35,
+  fierce: 1.25,
   salvo: 2,
-  migs: { first: 40, patience: 4, wait: 28 },
+  migs: { first: 45, patience: 5, wait: 45 },
 
   waypoints: [
     { x: 0, z: 3600, zMin: 2800, zMax: 4400 },
@@ -72,8 +72,7 @@ export const RAID6 = {
     end: 24700,
     points: [[16400, 60], [17600, 20], [18700, 90], [19900, -60], [21100, 60], [22300, -80], [23500, 40], [24700, -30], [25800, 20]],
     tunnels: [
-      { z: 19250, length: 220, h: 40 }, { z: 20700, length: 260, h: 46 },
-      { z: 22000, length: 200, h: 42 }, { z: 23350, length: 280, h: 50 },
+      { z: 19800, length: 220, h: 42 }, { z: 21600, length: 260, h: 46 }, { z: 23400, length: 220, h: 48 },
     ],
   },
 

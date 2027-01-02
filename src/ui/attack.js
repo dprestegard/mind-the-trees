@@ -10,8 +10,8 @@ const HINTS = {
   skip: 'MOUSE: fly   Stay low. Ring on the door, then CLICK or SPACE',
   toss: 'MOUSE: move the ring   CLICK to pull up when told, CLICK again to drop',
   string: 'MOUSE: move the ring onto the row, then CLICK once',
-  chute: 'MOUSE: move the ring   CLICK: drop upwind   CLICK again: leave',
-  chase: 'MOUSE: fly   W S: throttle   Ring on a wagon while its lid is open, then CLICK',
+  chute: 'MOUSE: put the BLUE ring on the silo, that is where the wind takes it   CLICK: drop   CLICK again: leave',
+  chase: 'One lid opens at a time   MOUSE: move the ring to the open wagon   CLICK: drop',
   hot: 'MOUSE: move the ring   W S: throttle. Fast is hot, and the ring shakes   CLICK: drop',
 };
 const SAID = { hit: 'POP!', bong: 'BONG', miss: 'A VERY NICE HOLE', passed: 'IT HAS GONE PAST' };
@@ -75,7 +75,10 @@ export function createAttackView(canvas) {
     };
     const colour = run.result === 'hit' ? '#9df0a4' : '#ffd27a';
     const many = run.style === 'string' || run.style === 'chase' || run.style === 'hot';
-    const said = many && run.result === 'hit' ? `${run.hit.filter(Boolean).length} OF ${run.count} POPPED` : SAID[run.result];
+    // For the parachute, what to do about it next time.
+    const off = run.off;
+    const astray = off && (Math.abs(off.across) > rule.wide ? `TOO FAR ${off.across > 0 ? 'RIGHT' : 'LEFT'}` : off.along > 0 ? 'DROPPED TOO LATE' : 'DROPPED TOO SOON');
+    const said = off && run.result === 'miss' ? astray : many && run.result === 'hit' ? `${run.hit.filter(Boolean).length} OF ${run.count} POPPED` : SAID[run.result];
     if (film || drifting(run)) {
       g.fillStyle = '#10130c';
       g.fillRect(0, 0, w, h * 0.09);
@@ -127,6 +130,19 @@ export function createAttackView(canvas) {
       g.fillRect(x, y + tall * (1 - k), 24, tall * k);
       label('HEAT', x + 12, y - 10, '#f4ead0', 20);
     };
+    const dashes = (from, to, fill) => {
+      const a = project(from[0], terrain.groundAt(...from) + 3, from[1]);
+      const b = project(to[0], terrain.groundAt(...to) + 3, to[1]);
+      if (!a || !b) return;
+      g.strokeStyle = fill;
+      g.lineWidth = 3;
+      g.setLineDash([8, 6]);
+      g.beginPath();
+      g.moveTo(...a);
+      g.lineTo(...b);
+      g.stroke();
+      g.setLineDash([]);
+    };
     const flag = (x, z, height, text, fill) => {
       const top = project(x, terrain.groundAt(x, z) + height, z);
       const foot = project(x, terrain.groundAt(x, z) + 4, z);
@@ -142,17 +158,31 @@ export function createAttackView(canvas) {
 
     const row = run.style === 'string';
     const late = run.style;
-    // The first parachute shows you what the wind does. After that, read the washing.
+    // The bombardier says when for the first parachute. After that you judge it.
     const taught = late === 'chute' && run.index > 0;
     if (!run.result && late === 'chase') {
       run.wagons.forEach((wagon, i) => {
         if (wagon.dark) return;
         const done = run.hit[i];
-        const open = wagon.lid > 0.5;
-        ring(wagon.x, wagon.z, rule.wide, done ? '#9df0a4' : open ? '#f4ead0' : '#8c8578', 2, [8, 6]);
-        if (!done && i === run.index) flag(wagon.x, wagon.z, 42, open ? 'OPEN' : 'SHUT', open ? '#9df0a4' : '#c9c2a8');
+        const up = run.open?.i === i && !done;
+        ring(wagon.x, wagon.z, rule.wide, done ? '#9df0a455' : up ? '#fff' : '#8c8578', up ? 4 : 2, up ? [] : [8, 6]);
       });
-      if (run.left > 0) ring(run.ring.x, run.ring.z, rule.wide * 0.8, cue.now ? '#5fdc6a' : '#f2a43a', 5);
+      if (run.left > 0 && run.caught && !cue.dark) {
+        // And which way to it.
+        if (cue.open && !cue.on && !run.bombs.length) dashes([run.ring.x, run.ring.z], [run.target.x, run.target.z], '#ffc46b');
+        ring(run.ring.x, run.ring.z, rule.wide * 0.8, cue.now ? '#5fdc6a' : '#f2a43a', 6);
+      }
+      // On top of everything: which one, and how long it will stay up.
+      const wagon = run.open && !run.hit[run.open.i] && run.wagons[run.open.i];
+      const top = wagon && project(wagon.x, terrain.groundAt(wagon.x, wagon.z) + 30, wagon.z);
+      if (top) {
+        const k = Math.max(0, run.open.left / rule.open);
+        flag(wagon.x, wagon.z, 30, cue.open ? 'OPEN' : 'SHUTTING', cue.open ? '#9df0a4' : '#c9c2a8');
+        g.fillStyle = '#000b';
+        g.fillRect(top[0] - 42, top[1] - 40, 84, 14);
+        g.fillStyle = k > 0.3 ? '#9df0a4' : '#ff7a62';
+        g.fillRect(top[0] - 40, top[1] - 38, 80 * k, 10);
+      }
       label(`BOMBS ${run.left}`, w - 90, h * 0.9, '#f4ead0', 30);
     } else if (!run.result && late === 'hot') {
       map.silos.slice(0, run.count).forEach((silo, i) => {
@@ -174,24 +204,14 @@ export function createAttackView(canvas) {
       });
       // Where it will come down. A toss keeps it waiting short of the silo until
       // you pull up, so you can line it up first.
-      if (late === 'chute' && !run.released && !taught) {
-        // Where the wind would have put it by the time it was down.
+      if (late === 'chute' && !run.released) {
+        // The ring that matters is where the wind will have put it by the time it is
+        // down. Where it would have fallen without is only the other end of the line.
         const to = [run.ring.x + run.wind.x * rule.fall, run.ring.z + run.wind.z * rule.fall];
-        ring(...to, rule.wide * 0.35, '#a8d4ff', 2);
-        const a = project(run.ring.x, terrain.groundAt(run.ring.x, run.ring.z) + 3, run.ring.z);
-        const b = project(to[0], terrain.groundAt(...to) + 3, to[1]);
-        if (a && b) {
-          g.strokeStyle = '#a8d4ff';
-          g.lineWidth = 2;
-          g.setLineDash([6, 5]);
-          g.beginPath();
-          g.moveTo(...a);
-          g.lineTo(...b);
-          g.stroke();
-          g.setLineDash([]);
-        }
-      }
-      if (!run.released || run.left > 0) {
+        dashes([run.ring.x, run.ring.z], to, '#a8d4ff');
+        ring(run.ring.x, run.ring.z, rule.wide * 0.25, '#f4ead0', 2);
+        ring(...to, rule.wide * 0.7, cue.now && !taught ? '#5fdc6a' : '#6db8ff', 6);
+      } else if (!run.released || run.left > 0) {
         const fill = (cue.now && !taught) || (row && run.released && cue.on) ? '#5fdc6a' : '#f2a43a';
         // A toss is aimed from far off, so its ring is drawn full size to be seen.
         ring(run.ring.x, run.ring.z, rule.wide * (run.style === 'toss' ? 1 : 0.7), fill, 5);
@@ -209,15 +229,13 @@ export function createAttackView(canvas) {
       word('PULL UP!', lit ? '#fff' : '#ff5a44', 110);
       label(`CLICK, SPACE or mouse ${invert ? 'DOWN' : 'UP'}`, w / 2, h * 0.27 + 44, '#ffd27a', 34);
     } else if (late === 'chase') {
-      const hill = terrain.groundAt(camera.pos[0] + camera.f[0] * 330, camera.pos[2] + camera.f[2] * 330);
-      if (hill > camera.pos[1] - 34 && terrain.groundAt(camera.pos[0], camera.pos[2]) < hill - 12) word('HILL! CLIMB', Math.floor(run.t * 5) % 2 ? '#ff5a44' : '#fff', 64);
+      if (!run.caught) word('CATCHING IT UP', '#f4ead0', 44);
+      else if (run.note) word({ lid: 'CLANG! THAT LID WAS SHUT', wide: 'MISSED THE WAGON', done: 'THAT ONE HAS GONE ALREADY' }[run.note.why], '#ff7a62', 44);
       else if (!run.left || run.bombs.length) word('AWAY', '#f4ead0', 40);
       else if (cue.now) word('DROP NOW', '#9df0a4');
-      else if (cue.high) word('TOO HIGH', '#ff7a62', 44);
-      else if (!cue.on) word(turn, '#ffc46b', 44);
+      else if (cue.open) word('RING ON THE OPEN WAGON', '#ffc46b', 44);
       else if (cue.dark) word('IN THE TUNNEL', '#c9c2a8', 40);
-      else if (Math.abs(cue.dist) > rule.long) word(cue.dist > 0 ? 'CLOSER (W)' : 'EASE OFF (S)', '#ffc46b', 44);
-      else word(cue.open ? 'WAIT' : 'LID SHUT: WAIT', '#ffc46b', 40);
+      else word('WAIT FOR A LID', '#c9c2a8', 40);
     } else if (late === 'hot') {
       if (cue.now) word('DROP NOW', '#9df0a4');
       else if (!run.left) word('ALL GONE', '#f4ead0', 40);
@@ -226,7 +244,7 @@ export function createAttackView(canvas) {
       else if (Math.abs(cue.aim) > rule.wide * 0.9) word(turn, '#ffc46b', 44);
       else word('WAIT', '#ffc46b', 40);
     } else if (late === 'chute' && run.released) word(run.fleeing ? 'CLEAR' : 'NOW LEAVE! CLICK', run.fleeing ? '#9df0a4' : '#ffd27a', run.fleeing ? 40 : 58);
-    else if (taught) word(cue.dist < -rule.long * 2 ? 'TOO LATE' : 'READ THE WASHING', '#ffc46b', 40);
+    else if (taught) word(cue.dist < -rule.long ? 'TOO LATE' : 'BLUE RING ON THE SILO', '#ffc46b', 40);
     else if (row && run.released) word(cue.on ? `${run.left} TO GO` : turn, cue.on ? '#9df0a4' : '#ffc46b', 44);
     else if (run.released) word('AWAY', '#f4ead0', 40);
     else if (cue.now) word(row ? 'PRESS NOW' : 'DROP NOW', '#9df0a4');

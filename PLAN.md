@@ -113,8 +113,8 @@ Every shot is announced (a caption, a sound and a visible trail) at least 3 seco
 | 2 | Skip: low, and bounce it in at the front door |
 | 3 | Toss: pull up and throw it |
 | 4 | String: one press, a row of bombs |
-| 5 | Parachute: three huge bombs, one a silo, drifting on a wind that the washing lines and chimney smoke show. Drop upwind, then get clear |
-| 6 | Chase: fly up the line behind the train, hop over its tunnels, and drop on three silo wagons as their lids open |
+| 5 | Parachute: three huge bombs, one a silo, drifting on a wind that the washing lines and chimney smoke show. A ring shows where the wind will put it. Drop upwind, then get clear |
+| 6 | Chase: the bomber follows the train by itself, hopping its tunnels. One lid opens at a time, for five seconds; move the ring to that wagon and drop (changed after the owner's first play: flying, throttle and lids at once made no sense) |
 | 7 | Hot run: one very fast pass over the complex. Fast outruns the guns but heats the bombs, so the ring swells and shakes; ease off to steady it, then drop |
 
 **The atomic bomber's heat:** warnings first. Too hot for too long and a bomb cooks off and falls out by itself, leaving one fewer for the silos. Clouds and lakes cool it quickly, slowing down gradually. Milestone 5 reuses the rule.

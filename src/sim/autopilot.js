@@ -112,7 +112,7 @@ export function createPilot(world, craft, pilot, seed = 1) {
 export function runStick(run, s, terrain, held = {}, dt = 1 / 60) {
   const a = run.state;
   const c = run.cue();
-  if (a.style === 'chase') return chaseStick(run, s, terrain, held, dt);
+  if (a.style === 'chase') return chaseStick(run, held, dt);
   const rule = RUNS[a.style];
   // Hot: as chute and string, with a foot on the throttle. Fast to begin with,
   // then off in time for the ring to settle.
@@ -138,21 +138,15 @@ export function runStick(run, s, terrain, held = {}, dt = 1 / 60) {
   return { x, y: clamp(low / 30 - s.pitch * 2.5, -0.6, 0.8) };
 }
 
-// Up the line behind the train: over whatever is coming, and no higher.
-function chaseStick(run, s, terrain, held, dt) {
+// The ring to the wagon that is open, no quicker than a hand would.
+function chaseStick(run, held, dt) {
+  const a = run.state;
   const c = run.cue();
-  const ahead = Math.max(140, Math.min(420, c.along));
-  const turn = Math.atan2(terrain.railX(s.z + ahead) - s.x, ahead) - s.yaw;
-  held.trim = clamp((held.trim || 0) + turn * dt * 3, -0.5, 0.5);
-  let slope = -1;
-  for (let t = 0.3; t < 2.6; t += 0.15) {
-    const z = s.z + s.v * t;
-    slope = Math.max(slope, (terrain.groundAt(terrain.railX(z), z) + CHASE.height * 0.75 - s.y) / (s.v * t));
-  }
-  return {
-    x: clamp(turn * 9 - s.roll * 0.5 + held.trim, -1, 1), y: clamp((Math.atan(slope) - s.pitch) * 5 + slope * 2.2, -1, 1),
-    throttle: c.dist > 50 ? 1 : c.dist < -40 ? -1 : 0,
-  };
+  if (a.t < 0.05 || held.y === undefined) Object.assign(held, { x: 0, y: 0 });
+  const k = Math.min(1, dt * 5);
+  if (c.open) held.y = clamp(held.y + (c.dist / CHASE.aim) * k, -1, 1);
+  held.x = clamp(held.x + (c.across / CHASE.side) * k, -1, 1);
+  return { x: held.x, y: held.y };
 }
 
 // ---- flying a whole raid ----

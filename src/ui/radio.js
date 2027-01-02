@@ -250,7 +250,7 @@ export function createRadio(element, speak) {
           break;
         case 'clang':
           now = null;
-          bombardier(e.why === 'high' ? SIGHT.high : SIGHT.clang);
+          bombardier(SIGHT.clang);
           break;
         case 'tunnel':
           now = null;

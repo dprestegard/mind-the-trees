@@ -73,8 +73,8 @@ attack, and the bombardier says when.
 | 2 | Skip it in the door | Stay low, put the ring on the door, let go. Too high and it clangs off the roof |
 | 3 | Toss | Line the waiting ring up, click (or pull the mouse up) when told, click again as the ring walks onto the silo |
 | 4 | String | One press starts a row of bombs; hold the ring on the three silos while they fall |
-| 5 | One big one each | It comes down on a parachute and goes where the wind goes. Read the washing lines and the chimney smoke, drop upwind, then click again to get out of the way |
-| 6 | Chase the train | Fly up the line behind it, hop the hills it tunnels through, and put the ring on a wagon while its lid is open |
+| 5 | One big one each | It comes down on a parachute and goes where the wind goes. The blue ring shows where the wind will put it: get that on the silo, drop, then click again to get out of the way |
+| 6 | Chase the train | The bomber follows it by itself, over its tunnels. One lid opens at a time: move the ring to that wagon and drop before it shuts |
 | 7 | The hot run | One pass. Go in fast, when the guns are late; ease off so the ring settles; drop |
 
 The ring on the ground is where a bomb let go now would land: green means go. Space
