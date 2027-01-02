@@ -1,9 +1,12 @@
-// Free flight over the capital (pluto-flight.html): controls, camera, clouds,
-// instruments and noise round the rules in sim/pluto.js. Nobody shoots yet, and
-// nothing here touches the saved war.
+// General Bunting's film (pluto-flight.html): the leader, the launch, the flight
+// over the capital, and the committee when the lights come up. Controls, camera,
+// clouds, instruments and noise round the rules in sim/pluto.js. Nothing here
+// touches the saved war.
 
 import { createMixer } from '../audio/mixer.js';
+import { createMusic } from '../audio/music.js';
 import { createSynth } from '../audio/synth.js';
+import { createVoices } from '../audio/voices.js';
 import { createCityRenderer, wallColor } from '../gfx/city.js';
 import { LIGHTS } from '../gfx/lights.js';
 import { chain, placement, rotationX, rotationY, translation } from '../gfx/math.js';
@@ -13,8 +16,13 @@ import { createStage } from '../gfx/pluto-stage.js';
 import { createWarRenderer } from '../gfx/pluto-war.js';
 import { basis } from '../sim/basis.js';
 import { createPluto, BLAST, GOAL, LOB, MACH, PAINT, PLUTO } from '../sim/pluto.js';
-import { END, RADAR, SAY } from '../text/pluto.js';
+import { vote } from '../sim/pluto-score.js';
+import { NARRATION, RADAR, SAY, SENATE, SENATORS } from '../text/pluto.js';
 import { loadSettings, saveSettings } from '../ui/panel.js';
+import { createLand, createLaunch, drawLaunch, LIT, orbit } from './launch.js';
+import { createNarrator, topicOf } from './narrator.js';
+import { loadRecord, saveRecord } from './record.js';
+import { createScreening } from './screening.js';
 import { boulevards, CITY, createCity, riverX } from '../world/city.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,11 +53,26 @@ const town = createCityRenderer(stage, city);
 const war = createWarRenderer(stage);
 const mixer = createMixer();
 const synth = createSynth(mixer);
+const music = createMusic(mixer);
+const speak = createVoices(mixer);
+const launch = createLaunch();
+const land = createLand(stage);
+const caption = (who, text) => {
+  $('caption').hidden = !who;
+  if (!who) return;
+  $('caption').firstElementChild.textContent = who;
+  $('caption').lastElementChild.textContent = text;
+};
+const screening = createScreening($('slate'), { speak, caption, play: (name) => synth.play[name]() });
 mixer.setVolume(settings.volume);
 mixer.setMuted(settings.muted);
 
 let flight = null;
-let mode = 'title';          // title, flying, paused
+let mode = 'title';          // title, opening, flying, paused, senate
+let rolled = false;          // the opening has been shown
+let narrator = null;
+let clock = 0;               // seconds since the page opened, for the launch
+let splat = false;           // the tomato has gone off
 let pilot = null;            // for checks: flies instead of you
 const input = { x: 0, y: 0 };
 const keys = new Set();
@@ -91,6 +114,20 @@ function restart() {
   Object.assign(input, { x: 0, y: 0 });
   Object.assign(view, { yaw: flight.state.yaw, pitch: 0, roll: 0, lift: 0 });
   word.left = 0;
+  narrator = createNarrator(NARRATION);
+  splat = false;
+  speak.stop();
+  caption(null);
+}
+
+// Say what he wants to say, if anything, and take it down when he has done.
+function narrate(dt) {
+  const was = narrator.speaking;
+  const text = narrator.step(dt);
+  if (text) {
+    caption(SENATORS.bunting, text);
+    speak('bunting', text);
+  } else if (was && !narrator.speaking) caption(null);
 }
 
 // ---------------------------------------------------------------- noise
@@ -98,19 +135,29 @@ function restart() {
 let bed = null;
 function startBed() {
   if (bed || !mixer.ctx) return;
-  bed = Object.fromEntries(['ramjet', 'wrong', 'wind', 'rumble'].map((n) => [n, synth.loop(n)]));
-  synth.prepare(['launch', 'longlaunch', 'warn', 'flakfire', 'flakburst', 'cannon', 'jetpass', 'townburst', 'wallburst', 'crunch', 'release', 'clang', 'scrape', 'splash', 'alarm', 'geiger', 'filmflap', 'farblast', 'bigblast', 'hiss', 'cue', 'deny', 'airburst']);
+  bed = Object.fromEntries(['ramjet', 'wrong', 'wind', 'rumble', 'projector'].map((n) => [n, synth.loop(n)]));
+  synth.prepare(['launch', 'longlaunch', 'warn', 'flakfire', 'flakburst', 'cannon', 'jetpass', 'townburst', 'wallburst', 'crunch', 'release', 'clang', 'scrape', 'splash', 'alarm', 'geiger', 'filmflap', 'leader', 'adding', 'kick', 'farblast', 'bigblast', 'hiss', 'cue', 'deny', 'airburst']);
 }
 function hum() {
   if (!bed) return;
   const s = flight.state;
   const t = mixer.ctx.currentTime;
-  const on = mode === 'flying' ? 1 : 0;
+  const on = mode === 'flying' || mode === 'opening' ? 1 : 0;
   const set = (name, gain, rate) => {
     bed[name].level.gain.setTargetAtTime(gain * on, t, 0.12);
     bed[name].source.playbackRate.setTargetAtTime(rate, t, 0.25);
   };
   const low = clamp(1 - s.y / 110, 0, 1);
+  const reel = !$('slate').hidden;
+  bed.projector.level.gain.setTargetAtTime(reel ? (mode === 'opening' ? 1 : 0.35) : 0, t, 0.1);
+  if (mode === 'opening') {
+    const lit = launch.state && !reel ? launch.reactor() : 0;
+    const fire = launch.state && !reel ? launch.burning() : 0;
+    set('ramjet', lit * 1.3, 0.9);
+    set('wrong', lit * 0.7, 1);
+    set('wind', fire * 0.8 + lit * 0.6, 1);
+    return set('rumble', fire * 3 + lit, 0.9);
+  }
   // At the end there is no missile to hear, only what it did.
   if (s.phase === 'gone') {
     for (const name of ['ramjet', 'wrong', 'wind']) set(name, 0, 1);
@@ -172,12 +219,18 @@ function react(e) {
         stop = 0.1;
         flash = max(flash, 0.5);
       } else if (e.dist < 400) synth.play.jetpass(aside(e), e.dist);
-      if (e.down) once('friendly');
       break;
     case 'migs': once('migs', true); synth.play.warn(); break;
     case 'cannon': synth.play.cannon(); break;
-    case 'migdown': once('migdown'); synth.play.airburst(aside(e), e.dist); break;
-    case 'quiet': once('quiet'); break;
+    case 'migdown': synth.play.airburst(aside(e), e.dist); break;
+    case 'tomato':
+      splat = true;
+      for (let i = 0; i < 90; i++) {
+        puff([e.x, 20 + random() * 80, e.z], 90);
+        dust.at(-1).color = i % 6 ? [0.62, 0.05, 0.03] : [0.85, 0.66, 0.3];
+      }
+      synth.play.scrape(true);
+      break;
     case 'thrown':
       opened.push({ i: e.index, t: 0 });
       synth.play.release();
@@ -216,8 +269,8 @@ function react(e) {
     case 'ideas': say(SAY.ideas, true, 3); synth.play.alarm(); break;
     case 'cookoff': say(SAY.cookoff, true, 3); break;
     case 'gust': synth.play.farblast(0); break;
-    case 'last': say(SAY.last, true, 7); synth.play.alarm(); break;
-    case 'dive': word.left = 0; break;
+    case 'last': music.set('lastreel'); say(SAY.last, true, 7); synth.play.alarm(); break;
+    case 'dive': word.left = 0; music.set(null); break;
     case 'cooling': say(SAY.cooling); synth.play.hiss(); break;
     default:
   }
@@ -415,7 +468,7 @@ function render(dt) {
     ...flight.defences.state.missiles.filter((m) => !m.lost && m.eta < 9).map((m) => ({ ...spot(m.x, m.y, m.z), eta: m.eta, bad: true })),
     ...flight.defences.state.migs.filter((m) => !m.past).map((m) => ({ ...spot(m.x, m.y, m.z), eta: null, bad: m.firing })),
   ];
-  stage.finish({ matrix: M, strength: looking || gone ? 0 : min(1, 0.5 + heat * 0.5), shades: settings.shades, dither: settings.dither });
+  stage.finish({ matrix: M, strength: looking || gone ? 0 : min(1, 0.5 + heat * 0.5), shades: settings.shades, dither: settings.dither, film: settings.film ? 1 : 0 });
   info.puffs = smoke.length;
 }
 
@@ -588,7 +641,13 @@ function step() {
   };
   drop = false;
   const heard = flight.step(STEP, applied);
-  for (const e of heard) react(e);
+  for (const e of heard) {
+    react(e);
+    const topic = topicOf(e);
+    if (topic) narrator.hear(topic);
+  }
+  narrator.watch(flight.state);
+  narrate(STEP);
   if (flight.state.phase === 'gone') finish();
   for (const e of heard) war.react(e);
   war.step(STEP, flight.defences);
@@ -630,23 +689,83 @@ function finish() {
   }
   if (after < REEL + 3.2 || ended) return;
   ended = true;
-  mode = 'paused';
-  hum();
+  committee();
+}
+
+// The lights come up, and somebody has to pay for it.
+function committee() {
+  mode = 'senate';
+  const s = flight.state;
+  const { best } = loadRecord();
+  const result = vote(s.stats);
+  info.result = result;
+  saveRecord({ best: max(best, result.total) });
   document.body.classList.remove('flying');
   if (document.pointerLockElement) document.exitPointerLock();
-  const s = flight.state;
-  const total = Math.floor(s.time - s.after);
-  const facts = { time: `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`, thrown: s.stats.thrown, painted: `${(s.stats.painted * 100).toFixed(1)}%`, smashed: s.stats.smashed, burns: s.stats.burns, hits: s.stats.hits, sent: s.stats.sent };
-  $('tally').replaceChildren(...Object.entries(END.rows).flatMap(([key, label]) => {
-    const [dt, dd] = [document.createElement('dt'), document.createElement('dd')];
-    dt.textContent = facts[key];
-    dd.textContent = label;
-    return [dt, dd];
-  }));
-  show(END.title, END.lines.find(([test]) => test(s.stats))[1], true);
-  $('keys').hidden = true;
-  $('tally').hidden = false;
-  $('go').hidden = true;
+  $('hud').hidden = true;
+  $('reel').hidden = true;
+  $('slate').hidden = false;
+  music.set('hearing');
+  screening.senate({ ...s.stats, time: s.time - s.after, tomato: splat }, result, best, (verdict) => {
+    caption(null);
+    $('verdict').textContent = verdict.after;
+    $('truth').textContent = SENATE.truth;
+    $('after').hidden = false;
+    music.set(result.rank < 2 ? 'ride' : 'hearing');
+  });
+}
+
+// ---------------------------------------------------------------- the opening
+
+function roll() {
+  rolled = true;
+  mode = 'opening';
+  $('hud').hidden = true;
+  $('slate').hidden = false;
+  $('skip').hidden = false;
+  screening.leader(() => {
+    $('slate').hidden = true;
+    launch.start();
+    synth.play.longlaunch(0, 0);
+    synth.play.bigblast(0, 300);
+  });
+}
+function opening(dt) {
+  clock += dt;
+  if (!$('slate').hidden) {
+    if (screening.index > 4) music.set('newsreel');
+    return screening.step(dt);
+  }
+  // In small steps, or a slow start would leave gaps in the smoke.
+  for (let left = dt; left > 0; left -= STEP) launch.step(min(left, STEP));
+  const f = launch.state;
+  if (!f || f.t > 16.4) return takeover();
+  narrator.notice('opening', f.t > 0.7);
+  narrator.notice('boosters', f.t > 6.4);
+  narrator.notice('reactor', f.t > LIT + 0.3);
+  narrate(dt);
+  return undefined;
+}
+function renderOpening() {
+  if (!launch.state || !$('slate').hidden) return;
+  const aspect = stage.size(settings.lines);
+  const M = launch.matrix();
+  const cam = orbit(M, launch.view(), aspect, { time: clock, jolt: max(0, 1 - launch.state.t / 9) * 0.006 });
+  drawLaunch({ stage, missile, land, launch, cam, M, time: clock, film: settings.film ? 1 : 0 });
+}
+// Cut to the capital, and it is yours.
+function takeover() {
+  launch.stop();
+  $('slate').hidden = true;
+  $('skip').hidden = true;
+  $('hud').hidden = false;
+  mode = 'flying';
+  music.set('newsreel');
+  narrator.hear('arrive');
+}
+function skipOpening() {
+  if (!$('slate').hidden) screening.skip();
+  else takeover();
 }
 
 let last = performance.now();
@@ -655,7 +774,15 @@ let held = false;            // for checks: the clock stands still
 function frame(now) {
   const dt = min(0.1, (now - last) / 1000);
   last = now;
-  if (!held) {
+  music.update();
+  if (!held && mode === 'senate') {
+    screening.step(dt);
+    hum();
+  } else if (!held && mode === 'opening') {
+    opening(dt);
+    renderOpening();
+    hum();
+  } else if (!held) {
     if (mode === 'flying') {
       // For a moment after a hard knock, time all but stops.
       owed += stop > 0 ? dt * 0.16 : dt;
@@ -676,20 +803,21 @@ function show(title, text, paused) {
   $('card').hidden = false;
   $('card-title').textContent = title;
   $('card-text').textContent = text;
-  $('go').textContent = paused ? 'Go on' : 'Fly';
+  $('go').textContent = paused ? 'Go on' : 'Roll the film';
   $('again').hidden = !paused;
-  $('go').hidden = false;
-  $('keys').hidden = false;
-  $('tally').hidden = true;
 }
 function go() {
   mixer.start();
   startBed();
-  mode = 'flying';
   $('card').hidden = true;
-  $('hud').hidden = false;
+  $('after').hidden = true;
+  $('slate').hidden = true;
   document.body.classList.add('flying');
   lock();
+  if (!rolled) return roll();
+  mode = 'flying';
+  $('hud').hidden = false;
+  return music.set(flight.state.phase === 'last' ? 'lastreel' : flight.state.phase === 'gone' ? null : 'newsreel');
 }
 async function lock() {
   try {
@@ -701,6 +829,8 @@ function pause() {
   mode = 'paused';
   keys.clear();
   looking = false;
+  speak.stop();
+  music.set(null);
   hum();
   document.body.classList.remove('flying');
   if (document.pointerLockElement) document.exitPointerLock();
@@ -708,8 +838,14 @@ function pause() {
 }
 
 $('go').onclick = go;
-$('again').onclick = () => { restart(); go(); };
-$('leave').onclick = () => { window.location.href = './'; };
+for (const b of document.querySelectorAll('[data-again]')) b.onclick = () => { restart(); go(); };
+for (const b of document.querySelectorAll('[data-leave]')) b.onclick = () => { window.location.href = './'; };
+$('slate').onclick = () => (mode === 'senate' ? screening.next() : skipOpening());
+$('film').checked = settings.film;
+$('film').onchange = (e) => {
+  settings.film = e.target.checked;
+  saveSettings(settings);
+};
 $('invert').checked = settings.invert;
 $('invert').onchange = (e) => {
   settings.invert = e.target.checked;
@@ -730,10 +866,12 @@ window.addEventListener('mousemove', (e) => {
   input.y = clamp(input.y, -1, 1);
 });
 canvas.addEventListener('mousedown', (e) => {
-  if (mode !== 'flying' || e.button !== 0) return;
+  if (mode === 'opening') return skipOpening();
+  if (mode !== 'flying' || e.button !== 0) return undefined;
   // The first click only takes hold of the mouse.
   if (document.pointerLockElement) drop = true;
   else lock();
+  return undefined;
 });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); });
 window.addEventListener('blur', pause);
@@ -742,6 +880,12 @@ window.addEventListener('keydown', (e) => {
     settings.muted = !settings.muted;
     mixer.setMuted(settings.muted);
     saveSettings(settings);
+  }
+  if (e.code === 'Space' && (mode === 'opening' || mode === 'senate')) {
+    // Not the button that happens to have been pressed last.
+    e.preventDefault();
+    if (!e.repeat) $('slate').onclick();
+    return;
   }
   if (mode !== 'flying') return;
   if (e.code === 'Escape') pause();
@@ -762,7 +906,23 @@ requestAnimationFrame(frame);
 
 // For checks, like window.mtt in the game.
 window.plutoFlight = {
-  info, mixer, input, restart,
+  info, mixer, input, restart, screening, launch, committee, takeover, music,
+  get mode() { return mode; },
+  get narrator() { return narrator; },
+  // One still picture from the launch, `seconds` in.
+  still(seconds) {
+    held = true;
+    $('card').hidden = true;
+    $('slate').hidden = true;
+    launch.start();
+    for (let t = 0; t < seconds; t += STEP) { launch.step(STEP); clock += STEP; }
+    renderOpening();
+  },
+  // The committee, `seconds` further on.
+  sit(seconds) {
+    held = true;
+    for (let t = 0; t < seconds; t += STEP) screening.step(STEP);
+  },
   get state() { return flight.state; },
   get flight() { return flight; },
   place(at) { Object.assign(flight.state, at); view.yaw = flight.state.yaw; },

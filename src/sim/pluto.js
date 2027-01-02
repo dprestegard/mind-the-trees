@@ -69,7 +69,7 @@ export function createPluto(city, { seed = 7, shooting = false, start = { x: 0, 
     phase: 'town',         // 'town', then 'last' (only the palace is left), then 'gone'
     down: 0,               // share of the town that is down
     after: 0,              // seconds since it flew into the palace
-    stats: { smashed: 0, flattened: 0, painted: 0, thrown: 0, burns: 0, made: 0, hits: 0, shaken: 0, sent: 0, migs: 0 },
+    stats: { smashed: 0, flattened: 0, painted: 0, thrown: 0, burns: 0, made: 0, hits: 0, shaken: 0, sent: 0, migs: 0, under: 0, targets: 0, sites: 0, dive: 0 },
   };
   const bombs = [];        // in the air
   const bursts = [];       // gone off: { x, y, z, t, reached, touched }
@@ -98,6 +98,8 @@ export function createPluto(city, { seed = 7, shooting = false, start = { x: 0, 
   let wait = 0;
   let sore = 0;
   let scrape = 0;
+  let under = null;        // the bridge overhead
+  let squashed = false;    // the tomato has been noticed
 
   // Returns how many squares of the city were painted for the first time.
   function paint(x, z, radius, strength, core = 0.35) {
@@ -223,6 +225,16 @@ export function createPluto(city, { seed = 7, shooting = false, start = { x: 0, 
     s.jolt = Math.max(0, s.jolt - dt * 1.6);
     s.agl = s.y;
     s.overWater = city.overWater(s.x, s.z);
+    const over = s.y < 34 && city.bridges.find((q) => q.fell === Infinity && Math.abs(s.x - q.x) < CITY.river && Math.abs(s.z - q.z) < q.d / 2 + 6);
+    if (over && over !== under) {
+      s.stats.under++;
+      events.push({ type: 'under' });
+    }
+    under = over || null;
+    if (!squashed && city.tomato.fell <= s.time) {
+      squashed = true;
+      events.push({ type: 'tomato', x: city.tomato.x, y: 80, z: city.tomato.z });
+    }
 
     wait = Math.max(0, wait - dt);
     sore = Math.max(0, sore - dt);
@@ -251,6 +263,11 @@ export function createPluto(city, { seed = 7, shooting = false, start = { x: 0, 
         // The last warhead is the missile.
         s.phase = 'gone';
         s.jolt = 1;
+        s.stats.dive = s.v;
+        if (defences) {
+          const { gone, all } = defences.silenced(s.time, bursts);
+          Object.assign(s.stats, { targets: gone, sites: all });
+        }
         bombs.length = 0;
         burst({ x: hit.x, y: 120, z: hit.z }, events, BLAST.last, BLAST.lastFront);
         events.push({ type: 'dive', speed: s.v });

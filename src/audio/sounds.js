@@ -89,6 +89,26 @@ function filmFlap(r) {
   return out;
 }
 
+// The one beep on the leader, two seconds before the picture.
+const leaderBeep = () => hold(tone('sine', 0.14, 1000), 0.004, 0.01);
+// The cinema's own projector, going round.
+function projectorLoop() {
+  const r = rng(1957);
+  const out = buffer(3);
+  for (let i = 0; i < 72; i++) {
+    const t = i / 24 + 0.004;
+    add(out, burst(r, 0.022, 'bandpass', between(r, 1700, 2300), 2, 0.001, 5), i % 2 ? 0.6 : 1, t);
+    add(out, burst(r, 0.018, 'bandpass', between(r, 700, 900), 2, 0.001, 5), 0.7, t + 0.019);
+  }
+  return add(out, filter(noise(3, r), 'bandpass', 420, 0.7), 0.05).slice(0, Math.round(3 * RATE));
+}
+// The senators' adding machine, and its bell.
+function addingMachine(r) {
+  const out = buffer(0.2);
+  add(out, burst(r, 0.05, 'bandpass', between(r, 1200, 1700), 2, 0.001, 5), 1);
+  return add(out, burst(r, 0.09, 'bandpass', between(r, 420, 560), 2, 0.001, 5), 1, 0.045);
+}
+
 // Straight through a block of flats: a slab of a thud, then masonry going every way.
 function wallBurst(r) {
   const out = buffer(2.6);
@@ -486,6 +506,8 @@ export const SOUNDS = {
   lamp: sound('mechanism', 'weapons', 6, 2, lampClunk),
   spray: sound('mechanism', 'weapons', 5, 2, spray),
   bigblast: sound('silo', 'explosions', 10, 4, bigBlast),
+  leader: sound('interface', 'interface', 8, 1, leaderBeep),
+  adding: sound('interface', 'interface', 6, 4, addingMachine),
   filmflap: sound('mechanism', 'interface', 8, 1, filmFlap),
   wallburst: sound('blast', 'explosions', 9, 5, wallBurst),
   townburst: sound('silo', 'explosions', 10, 4, townBurst),
@@ -600,6 +622,7 @@ export const LOOPS = {
   engine3: { type: 'engine', make: () => engineLoop(3) },
   ramjet: { type: 'engine', make: ramjetLoop },
   wrong: { type: 'engine', make: wrongLoop },
+  projector: { type: 'interface', make: projectorLoop },
   wind: { type: 'air', make: windLoop },
   rumble: { type: 'rumble', make: rumbleLoop },
 };

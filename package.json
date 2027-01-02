@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "serve": "node tools/serve.mjs",
-    "test": "node tools/rules.mjs && node tools/fly.mjs && node tools/pluto.mjs && node tools/pluto-war.mjs && node tools/raid.mjs && node tools/campaign.mjs && node tools/chatter.mjs && node tools/loudness.mjs"
+    "test": "node tools/rules.mjs && node tools/fly.mjs && node tools/pluto.mjs && node tools/pluto-war.mjs && node tools/pluto-film.mjs && node tools/raid.mjs && node tools/campaign.mjs && node tools/chatter.mjs && node tools/loudness.mjs"
   }
 }

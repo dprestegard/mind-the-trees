@@ -127,7 +127,7 @@ export function createStage(canvas) {
   }
 
   // Fewer colours, hard pixels, onto the screen.
-  function finish({ matrix, strength = 0, shades = 32, dither = 1 }) {
+  function finish({ matrix, strength = 0, shades = 32, dither = 1, film = 0 }) {
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -137,6 +137,10 @@ export function createStage(canvas) {
     gl.uniform1i(post.u.uScene, 4);
     gl.uniform1f(post.u.uShades, shades);
     gl.uniform1f(post.u.uDither, dither);
+    // Twenty-four frames a second, none of them quite where the last one was.
+    const shot = Math.floor(now.time * 24) % 4096;
+    const slip = (k) => (Math.abs(Math.sin(shot * k) * 4375.85) % 1) - 0.5;
+    gl.uniform4f(post.u.uFilm, film, shot, film * slip(12.9) * 0.0014, film * slip(78.2) * 0.0026);
     shimmer(matrix, strength);
     gl.bindVertexArray(empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

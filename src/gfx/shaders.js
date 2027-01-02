@@ -398,11 +398,44 @@ uniform sampler2D uScene;
 uniform float uShades, uDither;
 uniform vec4 uShimmer;             // hot air from xy to zw on the picture (0 to 1)
 uniform vec4 uShimmerSize;         // how wide at each end, how strong (0: none), and the time
+uniform vec4 uFilm;                // an old print: how worn (0: none), which frame this is, sideways, up
 in vec2 vUV;
 out vec4 outColor;
+float chance(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+// Faded stock, hairs, dust and scratches. p: which dot of the picture.
+vec3 worn(vec3 c, vec2 p, vec2 size) {
+  float t = uFilm.y;
+  float grey = dot(c, vec3(.3, .59, .11));
+  c = mix(vec3(grey), c, .80);
+  c = c * vec3(.95, .89, .76) + vec3(.055, .038, .034);
+  c *= 1. + .05 * (chance(vec2(t, 3.)) - .5);
+  c += (chance(p + t * 17.) - .5) * .055;
+  vec2 m = p / size * 2. - 1.;
+  c *= 1. - .34 * smoothstep(.5, 1.5, dot(m, m));
+  // Scratches stay put for a second or so, and waver.
+  for (float i = 0.; i < 3.; i++) {
+    float turn = floor(t / (20. + i * 13.));
+    if (chance(vec2(turn, i * 7. + 1.)) > .55) continue;
+    float x = floor(chance(vec2(turn, i + 20.)) * size.x + 2. * sin(t * .5 + i));
+    if (abs(p.x - x) < .5) c += (i < 1. ? -.16 : .15) * step(.25, chance(vec2(t, floor(p.y / 40.) + i)));
+  }
+  // Specks of dust, one frame each, and now and then a hair.
+  vec2 cell = floor(p / 90.);
+  float luck = chance(cell + t * 1.7);
+  if (luck > .975) {
+    vec2 q = fract(p / 90.) * 90. - 20. - 50. * vec2(chance(cell + t), chance(cell - t));
+    if (dot(q, q) < 1. + 9. * chance(cell * 3. + t)) c = luck > .987 ? vec3(.9, .86, .76) : vec3(.07);
+  }
+  float when = floor(t / 30.);
+  if (chance(vec2(when, 91.)) > .8) {
+    vec2 q = p - size * vec2(chance(vec2(when, 5.)), chance(vec2(when, 6.)) * .3 + .68);
+    if (abs(length(q - vec2(sin(q.y * .2) * 3., 0.)) - 26.) < .8 && q.x > -5.) c = vec3(.06);
+  }
+  return c;
+}
 void main() {
   ivec2 size = textureSize(uScene, 0);
-  vec2 at = vUV;
+  vec2 at = vUV + uFilm.zw;
   if (uShimmerSize.z > 0.) {
     vec2 square = vec2(float(size.x) / float(size.y), 1.);
     vec2 a = uShimmer.xy * square, line = uShimmer.zw * square - a, q = vUV * square - a;
@@ -413,6 +446,7 @@ void main() {
   }
   ivec2 p = clamp(ivec2(at * vec2(size)), ivec2(0), size - 1);
   vec4 c = texelFetch(uScene, p, 0);
+  if (uFilm.x > 0.) c.rgb = mix(c.rgb, worn(c.rgb, vec2(p), vec2(size)), uFilm.x);
   float levels = uShades - 1.;
   float nudge = (bayer(vec2(p)) - .5) * clamp(c.a * uDither, 0., 2.);
   outColor = vec4(floor(clamp(c.rgb, 0., 1.) * levels + .5 + nudge) / levels, 1.);

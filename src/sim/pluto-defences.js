@@ -13,17 +13,17 @@ export const SIGHT = { floor: 56, slow: 1.2, fast: 0.85, street: 42, cloud: 650,
 
 export const GUNS = {
   reach: 1500, close: 380,        // metres; the second for one who is down in the streets
-  lay: 1.7, reload: 1.7,          // seconds
+  lay: 1.7, reload: 1.4,          // seconds
   fuse: 1.3, speed: 1400,         // seconds a shell takes at least, and metres a second after that
-  loose: 62, tight: 36,           // metres of scatter, and with a searchlight on you
+  loose: 54, tight: 32,           // metres of scatter, and with a searchlight on you
   curve: 0.45,                    // how much of a turn they allow for
-  kill: 17, near: 38,
+  kill: 19, near: 38,
 };
 // eta: seconds of flight it must have when it is launched. turn: radians a second.
 // commit: seconds before arrival at which it stops steering.
 // blind: seconds it goes on without seeing you. rest: seconds between any two.
 export const SAMS = {
-  s75: { reach: 2900, floor: 1, lock: 1.5, eta: 3.2, start: 170, boost: 230, top: 560, turn: 0.36, commit: 0.5, kill: 26, near: 70, blind: 0.9, life: 8, reload: 11, rest: 3.4, most: 2 },
+  s75: { reach: 2900, floor: 1, lock: 1.5, eta: 3.2, start: 170, boost: 230, top: 560, turn: 0.36, commit: 0.5, kill: 30, near: 70, blind: 0.9, life: 8, reload: 11, rest: 3.4, most: 2 },
   s200: { reach: 6500, floor: 2.1, lock: 2.5, eta: 5, start: 150, boost: 210, top: 820, turn: 0.13, commit: 0.7, kill: 55, near: 150, blind: 1.4, life: 12, reload: 24, rest: 15, most: 1 },
 };
 export const LAMP = { reach: 1500, slew: 0.95, cone: 0.07 };
@@ -36,7 +36,7 @@ const wrap = (a) => atan2(sin(a), cos(a));
 // guns of its own, and the palace does not fall.
 export function garrison(city, seed = 11) {
   const R = rng(seed);
-  const roofs = city.buildings.filter((b) => b.kind === 0 && !b.y0).map((b) => [R(), b]).sort((a, b) => a[0] - b[0]).map(([, b]) => b);
+  const roofs = city.buildings.filter((b) => b.kind === 0 && !b.y0 && !b.roof).map((b) => [R(), b]).sort((a, b) => a[0] - b[0]).map(([, b]) => b);
   const taken = new Set();
   const spread = (inner, outer, least) => {
     const sites = [];
@@ -49,9 +49,9 @@ export function garrison(city, seed = 11) {
     }
     return sites;
   };
-  const sams = spread(1050, 1500, 30).map((s) => ({ ...s, type: 's75' }));
+  const sams = spread(900, 1400, 24).map((s) => ({ ...s, type: 's75' }));
   const guns = spread(330, 640, 14);
-  const lamps = spread(620, 1000, 12);
+  const lamps = spread(500, 860, 12);
   const palace = city.buildings.find((b) => b.kind === 2);
   for (const a of [-1, 1]) for (const b of [-1, 1]) guns.push({ x: a * 50, y: palace.h, z: b * 50, building: palace });
   for (const a of [0.9, 3.9]) sams.push({ type: 's200', x: sin(a) * 3420, y: 0, z: cos(a) * 3420, building: null });
@@ -306,5 +306,11 @@ export function createPlutoDefences(city, { seed = 5 } = {}) {
     state.watch = Math.min(Infinity, ...state.missiles.filter((m) => !m.lost).map((m) => m.eta));
     return events;
   }
-  return { state, step };
+  // How many crews are no longer in business, for the bill.
+  const silenced = (time, bursts) => {
+    const all = [...state.guns, ...state.sams, ...state.lamps];
+    const gone = (s) => s.out || s.quiet || (s.building ? s.building.fell <= time : bursts.some((b) => hypot(b.x - s.x, b.z - s.z) < b.flat));
+    return { gone: all.filter(gone).length, all: all.length };
+  };
+  return { state, step, silenced };
 }

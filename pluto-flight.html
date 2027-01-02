@@ -48,15 +48,25 @@ body.flying #view{cursor:none}
 #cross{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid #000a}
 #word{position:absolute;left:50%;top:13%;transform:translateX(-50%);font-size:30px;padding:8px 18px;border-radius:5px;background:#1c2118dd;white-space:nowrap}
 #word[data-bad=true]{background:var(--red)}
+#slate{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#0b0a08;image-rendering:pixelated}
+#caption{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:max-content;max-width:min(720px,calc(100vw - 520px));text-align:center;font:26px/1.12 var(--big);background:#14130fe0;padding:8px 18px 10px;border-radius:5px;pointer-events:none}
+#caption b{display:block;font-weight:400;font-size:18px;color:var(--amber)}
+#skip{position:fixed;right:18px;bottom:14px;font:18px/1 var(--big);color:#f4ead0a0;pointer-events:none}
+#after{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(760px,94vw);background:#1c2118f0;border-radius:8px;padding:14px 20px;display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:center}
+#verdict{font:26px/1.1 var(--big)}
+#truth{font-size:13px;opacity:.85}
+#after nav{grid-row:1/3;grid-column:2;display:grid;gap:8px}
+#after button{margin:0}
 .card{position:fixed;inset:0;display:grid;place-items:center;background:#1c2118a8}
-.card>div{background:var(--deep);border-radius:8px;padding:26px 32px;max-width:560px}
+.card>div{background:var(--deep);border-radius:8px;padding:22px 30px;max-width:min(940px,96vw);max-height:96vh;overflow:auto}
 h1{font:400 52px/1 var(--big);margin-bottom:10px}
-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:16px 0 20px}
+dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:8px 16px;margin:14px 0 18px;font-size:14px;line-height:1.35}
+@media (max-width:760px){dl{grid-template-columns:auto 1fr}}
 dt{font:22px/1.1 var(--big);color:var(--amber);white-space:nowrap}
 button{font:24px/1 var(--big);border:0;border-radius:4px;padding:10px 18px;background:#4a5340;color:var(--cream);cursor:pointer;margin-right:8px}
 button.go{background:var(--red);color:#fff;font-size:30px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
-label{display:block;margin-top:16px}
+label{display:inline-block;margin:14px 20px 0 0}
 </style>
 </head>
 <body>
@@ -74,10 +84,13 @@ label{display:block;margin-top:16px}
   <p id="word" hidden></p>
 </div>
 <div id="reel" hidden></div>
+<canvas id="slate" aria-label="The leader of the film, and the committee that watched it" hidden></canvas>
+<p id="caption" aria-live="polite" hidden><b></b><span></span></p>
+<p id="skip" hidden>Click to skip</p>
+<section id="after" hidden><p id="verdict"></p><p id="truth"></p><nav><button class="go" data-again>Show it again</button><button data-leave>Title screen</button></nav></section>
 <section class="card" id="card"><div>
   <h1 id="card-title">Project Pluto</h1>
-  <p id="card-text">Flatten the capital until only the palace is standing. Then fly into it. They will object.</p>
-  <dl id="tally" hidden></dl>
+  <p id="card-text">General Bunting has made a film to get some money out of Congress. Flatten the capital until only the palace is standing, then fly into it. They will object.</p>
   <dl id="keys">
     <dt>Mouse</dt><dd>Steer. Up climbs.</dd>
     <dt>W / S</dt><dd>Throttle. Fast runs hot, slow turns tighter.</dd>
@@ -89,8 +102,9 @@ label{display:block;margin-top:16px}
     <dt>Q (hold)</dt><dd>Look back</dd>
     <dt>M, Esc</dt><dd>Sound, pause</dd>
   </dl>
-  <button id="go" class="go">Fly</button><button id="again" hidden>Start again</button><button id="leave">Title screen</button>
+  <button id="go" class="go">Roll the film</button><button id="again" data-again hidden>Start again</button><button data-leave>Title screen</button>
   <label><input type="checkbox" id="invert"> Invert up and down</label>
+  <label><input type="checkbox" id="film"> Scratched old film</label>
 </div></section>
 <script type="module" src="src/pluto/flight.js"></script>
 </body>

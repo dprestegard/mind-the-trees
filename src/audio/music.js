@@ -4,7 +4,7 @@ import { RATE } from './dsp.js';
 import { renderTheme, THEMES } from './score.js';
 
 // These break in at once; the others wait until the last change has settled.
-const AT_ONCE = new Set(['title', 'briefing', 'warroom', 'sight', 'debrief', 'gramophone', 'pomidorov', 'ride', 'seeds']);
+const AT_ONCE = new Set(['title', 'briefing', 'warroom', 'sight', 'debrief', 'gramophone', 'pomidorov', 'ride', 'seeds', 'newsreel', 'lastreel', 'hearing', null]);
 const SETTLE = 3;
 
 export function createMusic(mixer) {
@@ -38,16 +38,17 @@ export function createMusic(mixer) {
   }
 
   return {
+    // null: nothing.
     set(name) {
       wanted = name;
     },
     update() {
-      if (!mixer.ctx || mixer.ctx.state !== 'running' || current?.name === wanted) return;
+      if (!mixer.ctx || mixer.ctx.state !== 'running' || (current?.name ?? null) === wanted) return;
       const old = current?.name;
       const settled = !current || AT_ONCE.has(wanted) || AT_ONCE.has(old) || mixer.ctx.currentTime - current.since > SETTLE;
       if (!settled) return;
       if (current) stop(current);
-      current = start(wanted, 1);
+      current = wanted ? start(wanted, 1) : null;
     },
     // nearness 0..1; pan -1..1.
     band(nearness, pan) {

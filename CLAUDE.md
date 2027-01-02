@@ -4,9 +4,9 @@ A farce about a Cold War bomber pilot who has to stay low. `PLAN.md` is the plan
 build one milestone at a time and stop for the owner to play it.
 
 Milestones 1 to 3 are built and approved. Milestone 4 (raids 5 to 7, the finale and the
-endings) is built and waits for the owner to play it. Milestone 5, Project Pluto, has begun: the missile (viewer at
-`/pluto.html`) and free flight over the capital, with its defences (`/pluto-flight.html`), are
-built and played. The film comes next.
+endings) is built and waits for the owner to play it. Milestone 5, Project Pluto, is built and approved: the missile (viewer at
+`/pluto.html`) and free flight over the capital, with its defences, and the film
+round it (`/pluto-flight.html`). Milestone 6, polish, comes next.
 
 ## Rules
 
@@ -29,6 +29,9 @@ built and played. The film comes next.
   flying low must make new warheads, and a scripted bomber must be able to finish the film.
 - `node tools/pluto-war.mjs` flies it against the capital's defences (`-v`, `SEEDS=4`): at least 3
   seconds' warning, straight on is hit, a hard turn on the word is not, and everyone can finish.
+- `node tools/pluto-film.mjs` shows the film to nobody (`-v`: line by line): Bunting never says a line
+  twice or talks over himself, and the Senate's sums make sense. Its pilots, and those of
+  `pluto-war.mjs`, are in `tools/pluto-pilots.mjs`.
 - `node tools/raid.mjs` flies whole raids with scripted crews (`SEEDS=16`, `RAID=4` for
   one raid; `steady 'Mole run' 4 -v` for one flight with its events). The steady crew
   wins nearly always by either route, the clumsy one mostly does not from raid 2 on,
@@ -56,9 +59,11 @@ built and played. The film comes next.
 | `src/gfx/city.js`, `src/gfx/pluto-stage.js` | The capital, its glow and the studio round it; what the viewer and the flight share (target, sky, smoke, last pass) |
 | `src/sim/pluto.js`, `src/world/city.js` | Free flight: steering, warheads, blasts, trail, heat, smashing through; the city as boxes on a street grid |
 | `src/sim/pluto-defences.js`, `src/gfx/pluto-war.js` | The capital's guns, missiles, searchlights and MiGs: the rules, and how they look. Only when `createPluto` gets `shooting: true` |
-| `src/pluto/flight.js` | The flight itself (`pluto-flight.html`): controls, camera, mushroom clouds, instruments, noise |
-| `src/text/pluto.js` | What is said during the flight and when the lights come up |
-| `src/pluto/studio.js` | The missile viewer (`pluto.html`): lights, views and the launch |
+| `src/pluto/flight.js` | The film (`pluto-flight.html`): opening, flight, committee; controls, camera, mushroom clouds, instruments, noise |
+| `src/pluto/` | `launch.js` (the launch, for film and viewer), `narrator.js` (when Bunting speaks; no page or sound), `screening.js` (countdown, titles, committee room, votes), `record.js` (unlocked, best sum), `studio.js` (the missile viewer, `pluto.html`) |
+| `src/sim/pluto-score.js` | What the Senate votes, and for what |
+| `src/text/pluto.js` | The HUD's words, Bunting's narration with its ranks, the senators |
+| `src/gfx/models/capital.js` | Domes, spires, roofs, trees and the tomato |
 | `src/audio/` | Synthesis and levelling (`dsp.js`), sound catalogue, score, mumbled speech; six-bus mixer and players |
 | `src/text/` | Every spoken and written line |
 | `src/ui/` | Briefing, war room, HUD and navigator's map, bombsight and bombing runs, debrief, the finale and the four endings, tuning panel, and `radio.js`: when the crew speak |
@@ -96,6 +101,7 @@ built and played. The film comes next.
   `HITS` there and `GUNS`, `SAMS`, `MIGS` and `SIGHT` in `sim/pluto-defences.js` are the danger.
 - Each Pluto skin is two pictures: colour, and a chart (red glow, green polish, blue tilt of
   the plate). `uShimmer` in the final pass bends the picture behind its exhaust; the raids leave it at zero.
+  So does `uFilm`, the scratches and faded colour of an old print.
 - A new raid is a map file added to `raids.js`, a briefing in `text/briefing.js` and a
   title blurb in `main.js`; `RAID_COUNT` in `campaign.js` must match.
 
@@ -114,6 +120,8 @@ The missile viewer has `window.pluto`: `show({ scene, view, heat, skip })` draws
 picture (`scene`: `night`, `red`, `storm`, `noon`; `view`: `side`, `chase`, `tail`, `mouth`,
 `nose`, `back`), `startLaunch()`, `throwOne()`, `run()` to go on.
 Free flight has `window.plutoFlight`: `skip(seconds, (state) => stick)` flies at once and holds the
-picture, `release()` to go on, `place({ x, y, z, yaw })`, `look(true)`, `restart()`, `state`, `flight`.
+picture, `release()` to go on, `place({ x, y, z, yaw })`, `look(true)`, `restart()`, `state`, `flight`,
+`still(seconds)` (the launch), `committee()` then `sit(seconds)`, `takeover()` (skip the opening).
 Setting `mtt.settings` can be saved by the panel, so clear the `mind-the-trees` entry in
-local storage afterwards; the war is saved under `mind-the-trees-campaign`.
+local storage afterwards; the war is saved under `mind-the-trees-campaign`, and the
+best sum for the Pluto film under `mind-the-trees-pluto`.

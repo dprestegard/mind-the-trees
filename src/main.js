@@ -19,6 +19,7 @@ import { createAttackView, driftCamera, drifting, rowCamera, wagonCamera } from 
 import { createBriefing } from './ui/briefing.js';
 import { createDebrief } from './ui/debrief.js';
 import { createEnding } from './ui/ending.js';
+import { loadRecord, saveRecord } from './pluto/record.js';
 import { createFinaleView, finaleCamera, saddle } from './ui/finale.js';
 import { createHud } from './ui/hud.js';
 import { createPanel, loadSettings, saveSettings } from './ui/panel.js';
@@ -268,6 +269,11 @@ function titleCard() {
   $('fresh').hidden = practice > 0 || !campaign.sorties || campaign.done;
   $('fresh').textContent = 'New war';
   $('own-war').hidden = !practice;
+  // General Bunting's film is for those who have seen the war through.
+  if (campaign.done && !practice) saveRecord({ unlocked: true });
+  const { unlocked, best } = loadRecord();
+  $('bunting-film').hidden = !unlocked;
+  $('bunting-film').textContent = best ? `Project Pluto: $${best} million` : 'Project Pluto';
 }
 
 function goTitle() {
@@ -976,7 +982,7 @@ $('fresh').addEventListener('click', newWar);
 for (const b of document.querySelectorAll('[data-raid]')) b.addEventListener('click', () => jump(Number(b.dataset.raid)));
 $('endings').addEventListener('click', showEnding);
 $('last-bomb').addEventListener('click', lastBomb);
-$('pluto').addEventListener('click', () => { window.location.href = 'pluto-flight.html'; });
+for (const id of ['bunting-film', 'pluto']) $(id).addEventListener('click', () => { window.location.href = 'pluto-flight.html'; });
 $('ending').querySelector('button').addEventListener('click', () => endings.next());
 $('own-war').addEventListener('click', ownWar);
 $('leave').addEventListener('click', goTitle);

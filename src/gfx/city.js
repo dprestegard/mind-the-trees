@@ -2,15 +2,17 @@
 // that is painted over it, and the studio round it.
 
 import { attributes, buffer, program } from './gl.js';
+import { STRIDE } from './mesh.js';
+import { makeCapitalModels } from './models/capital.js';
 import { COMMON, BAYER, NOISE } from './shaders.js';
 import { BLAST, PAINT } from '../sim/pluto.js';
-import { CITY, GRID } from '../world/city.js';
+import { CITY, GRID, SQUARES, STYLE } from '../world/city.js';
 
 const BURSTS = 12;
 const CHUNKS = 700;
 // Painted walls, and what flies off them.
 const WALLS = [[0.62, 0.50, 0.34], [0.50, 0.49, 0.47], [0.44, 0.50, 0.44], [0.56, 0.34, 0.26], [0.66, 0.60, 0.50], [0.42, 0.42, 0.48], [0.58, 0.46, 0.42]];
-export const wallColor = (b) => (b.kind === 2 ? [0.70, 0.58, 0.44] : b.kind === 3 ? [0.42, 0.42, 0.44] : WALLS[Math.floor(b.tint * 6.99)]);
+export const wallColor = (b) => (b.tomato ? [0.80, 0.10, 0.06] : b.kind === 2 ? [0.70, 0.58, 0.44] : b.kind === 3 ? [0.42, 0.42, 0.44] : WALLS[Math.floor(b.tint * 6.99)]);
 const f = (v) => Number(v).toFixed(4);
 
 // Things the ground and the buildings both need: the trail, the blasts and the
@@ -73,10 +75,13 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 iPlace;      // x, foot, z, width
 layout(location = 3) in vec4 iShape;      // height, depth, tint, kind
 layout(location = 4) in float iFell;      // when it came down
+layout(location = 5) in float iStyle;     // how it is dressed: STYLE in world/city.js
 out vec3 vWorld, vNormal;
 flat out vec4 vAbout;                     // tint, kind, how far down it is, seed
 out vec2 vFace;                           // metres along the wall and up it
+flat out vec3 vDress;                     // style, how long this wall is, how tall
 void main() {
+  if (iStyle > 8.5) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float down = clamp((uTime - iFell) / 1.5, 0., 1.);
   float k = mix(1., .07, down * down);
   vec3 size = vec3(iPlace.w, iShape.x, iShape.y);
@@ -92,12 +97,14 @@ void main() {
   vNormal = aNormal;
   vAbout = vec4(iShape.z, iShape.w, down, seed);
   vFace = vec2(abs(aNormal.x) > .5 ? p.z + size.z * .5 : p.x + size.x * .5, aPos.y * size.y);
+  vDress = vec3(iStyle, abs(aNormal.x) > .5 ? size.z : size.x, size.y);
   gl_Position = uViewProj * vec4(w, 1.);
 }`;
 
 const boxFS = `${COMMON}${BAYER}${NOISE}${SHARED}
 in vec3 vWorld, vNormal;
 flat in vec4 vAbout;
+flat in vec3 vDress;
 in vec2 vFace;
 uniform float uLamps;
 out vec4 outColor;
@@ -120,20 +127,52 @@ void main() {
     c = mix(vec3(.24, .22, .23), vec3(.36, .25, .20), step(.6, vAbout.w)) * (.8 + .3 * vnoise(vWorld.xz / 3.));
   } else {
     c = kind == 2 ? vec3(.70, .58, .44) : kind == 3 ? vec3(.42, .42, .44) : WALLS[int(vAbout.x * 6.99)];
+    int dress = kind == 2 ? 1 : int(vDress.x + .5);
+    // How wide a bay is, how tall a floor, and the window in it: left, right, sill, head.
+    vec2 bay = vec2(3.5, 3.7);
+    vec4 hole4 = vec4(.24, .76, .28, .80);
+    float lit = .66;
+    if (dress == 1) { c = mix(c, vec3(.74, .62, .40), .45); hole4 = vec4(.30, .70, .22, .82); bay = vec2(4., 4.4); }
+    if (dress == 2) c = mix(vec3(.45, .22, .16), vec3(.52, .32, .22), fract(vAbout.w * 7.));
+    if (dress == 3) { c = vec3(.56, .55, .52); hole4 = vec4(.18, .82, .34, .80); bay = vec2(3.6, 3.); lit = .5; }
+    if (dress == 4) { c = vec3(.70, .60, .46); hole4 = vec4(.30, .70, .16, .88); bay = vec2(3.2, 4.); lit = .55; }
+    if (dress == 5) { c = vec3(.84, .80, .70); hole4 = vec4(.40, .60, .25, .85); bay = vec2(7., 11.); lit = .4; }
+    if (dress == 6) { c = vec3(.40, .23, .18); hole4 = vec4(.10, .90, .30, .78); bay = vec2(9., 9.); lit = .3; }
     c *= .88 + .16 * vnoise(vFace / vec2(9., 5.) + vAbout.w * 50.);
     if (kind != 3) {
       // Windows, which blur into an even wall before they can flicker.
-      vec2 g = vFace / vec2(3.5, 3.7);
+      vec2 g = vFace / bay;
       vec2 wide = fwidth(g);
       float sharp = smoothstep(.75, .3, max(wide.x, wide.y));
       vec2 q = fract(g);
-      float pane = step(.24, q.x) * step(q.x, .76) * step(.28, q.y) * step(q.y, .8);
-      float lamp = step(.66, hash(floor(g) + floor(vAbout.w * 977.)));
-      float hole = mix(.27, pane, sharp) * (1. - down);
+      float pane = step(hole4.x, q.x) * step(q.x, hole4.y) * step(hole4.z, q.y) * step(q.y, hole4.w);
+      float lamp = step(lit, hash(floor(g) + floor(vAbout.w * 977.)));
+      float hole = mix((hole4.y - hole4.x) * (hole4.w - hole4.z), pane, sharp) * (1. - down);
       c = mix(c, vec3(.06, .07, .10), hole * .85);
-      emit += vec3(1., .66, .28) * hole * mix(.34, lamp, sharp) * .62;
+      emit += vec3(1., .66, .28) * hole * mix(1. - lit, lamp, sharp) * .62;
       // A ledge at every fifth floor.
       c *= 1. - .25 * sharp * step(.94, fract(g.y / 5.));
+      float top = vDress.z - vFace.y;
+      if (dress == 1) {
+        // White corners, a white cornice, and a grander ground floor.
+        float trim = max(step(top, 2.2), max(step(vFace.x, 1.6), step(vDress.y - vFace.x, 1.6)));
+        c = mix(c, vec3(.86, .82, .72), trim * .8);
+        c *= 1. - .2 * step(vFace.y, 4.4) * step(.5, fract(vFace.y / 1.1));
+      } else if (dress == 2) {
+        float brick = step(.5, fract(vFace.y / .9 + .5 * step(.5, fract(vFace.x / 3.))));
+        c *= 1. - .12 * brick * smoothstep(.5, .2, wide.y * 4.);
+        c = mix(c, vec3(.70, .62, .50), step(top, 1.1) * .7);
+      } else if (dress == 3) {
+        // Concrete panels, the joints between them, and everybody's own balcony.
+        c *= 1. - .22 * sharp * max(step(q.x, .05), step(q.y, .07));
+        float column = step(.5, hash(vec2(floor(g.x), floor(vAbout.w * 977.))));
+        vec3 paint = hash(vec2(vAbout.w, 3.)) < .33 ? vec3(.30, .44, .56) : hash(vec2(vAbout.w, 3.)) < .66 ? vec3(.62, .34, .22) : vec3(.34, .48, .34);
+        c = mix(c, paint * (.8 + .4 * hash(floor(g))), column * step(q.y, .36) * step(.08, q.x) * step(q.x, .92) * mix(.4, .9, sharp));
+      } else if (dress == 4) {
+        // Ribs all the way up, which is how you can tell it is important.
+        c *= 1. - .26 * step(.8, q.x) * sharp;
+        c = mix(c, vec3(.84, .75, .58), step(top, 3.) * .8);
+      } else if (dress == 5) c = mix(c, vec3(.66, .22, .16), step(top, 1.6) * .7);
     }
   }
   c = mix(c, vec3(.15, .13, .13), down * .75);
@@ -146,6 +185,66 @@ void main() {
   // The glow climbs the walls of the street.
   c += glowColor(t) * (kind >= 4 ? 0. : 1.) * (.16 + .84 * exp(-max(vWorld.y, 0.) / 15.)) * (.3 + .5 * (1. - abs(n.y)));
   c += vec3(1., .8, .5) * frontAt(vWorld.xz) * step(float(kind), 3.5) * .5;
+  float fog;
+  c = haze(vWorld, c, fog);
+  outColor = vec4(c, mix(.3, 1., fog));
+}`;
+
+// Domes, spires, roofs, trees and the tomato: see models/capital.js.
+const topVS = `${COMMON}
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+layout(location = 3) in float aLayer;
+layout(location = 4) in vec4 iPlace;      // x, foot, z, width
+layout(location = 5) in vec2 iSize;       // height, depth
+layout(location = 6) in vec3 iColor;
+layout(location = 7) in float iFell;
+uniform sampler2D uChar;
+uniform float uSoft;                      // 1 for the tomato: it goes flat and wide
+out vec3 vWorld, vNormal, vColor;
+flat out float vGold;
+flat out float vDown;
+void main() {
+  float down = clamp((uTime - iFell) / 1.5, 0., 1.);
+  float k = mix(1., uSoft > .5 ? .10 : .07, down * down);
+  vec3 size = vec3(iPlace.w, iSize);
+  float burnt = uSoft < 0. ? texture(uChar, iPlace.xz / ${f(PAINT.cells * PAINT.size)} + .5).r : 0.;
+  size *= 1. - .85 * step(.3, burnt);
+  vec3 p = aPos * size;
+  float seed = fract(iPlace.x * .137 + iPlace.z * .071);
+  p.x += (p.y + iPlace.y) * sin(down * 3.14) * .22 * (seed - .5);
+  p.xz *= 1. + down * (uSoft > .5 ? .75 : .1);
+  vec3 w = vec3(iPlace.x, iPlace.y * (uSoft > .5 ? 1. - down * down : k), iPlace.z) + p * vec3(1., k, 1.);
+  vWorld = w;
+  vNormal = aNormal / max(size, vec3(.01));
+  vColor = aLayer < .5 ? aColor : aLayer < 1.5 ? aColor * iColor : vec3(.95, .68, .22);
+  vColor = mix(vColor, vec3(.06), step(.3, burnt) * .9);
+  vGold = step(1.5, aLayer) + step(.6, iColor.r) * step(.9, aLayer) * step(iColor.b, .25);
+  vDown = down;
+  gl_Position = uViewProj * vec4(w, 1.);
+}`;
+const topFS = `${COMMON}${BAYER}${NOISE}${SHARED}
+in vec3 vWorld, vNormal, vColor;
+flat in float vGold, vDown;
+out vec4 outColor;
+void main() {
+  float near = length(vWorld - uCam);
+  if (near < 46. && (near - 16.) / 30. < bayer(gl_FragCoord.xy)) discard;
+  vec3 n = normalize(vNormal);
+  vec3 c = vColor * (.9 + .16 * vnoise(vWorld.xz / 4. + vWorld.y / 3.));
+  c *= 1. - .6 * texture(uChar, vWorld.xz / ${f(PAINT.cells * PAINT.size)} + .5).r * max(vDown, .2);
+  vec3 light = lightAt(n) * mix(.7, 1., smoothstep(0., 20., vWorld.y)) + blastLight(vWorld, n) + litUnder(vWorld);
+  c *= light;
+  if (vGold > .5) {
+    // Anything that shines has the sky in it, and the sun.
+    vec3 view = normalize(vWorld - uCam);
+    vec3 back = reflect(view, n);
+    c = c * .7 + skyColor(normalize(vec3(back.x, abs(back.y) + .03, back.z))) * vec3(.8, .6, .3) * .5;
+    c += vec3(1., .8, .45) * pow(max(dot(back, uSun), 0.), 40.) * 1.2;
+  }
+  c += glowColor(trailAt(vWorld.xz)) * (.1 + .7 * exp(-max(vWorld.y, 0.) / 15.)) * .5;
+  c += vec3(1., .8, .5) * frontAt(vWorld.xz) * .5;
   float fog;
   c = haze(vWorld, c, fog);
   outColor = vec4(c, mix(.3, 1., fog));
@@ -195,6 +294,7 @@ void main() {
 }`;
 
 const groundFS = `${COMMON}${NOISE}${SHARED}
+const vec3 SQUARES[${SQUARES.length}] = vec3[${SQUARES.length}](${SQUARES.map((q) => `vec3(${q.map(f).join(', ')})`).join(', ')});
 in vec3 vWorld;
 out vec4 outColor;
 float riverX(float z) { return 420. * sin(z / 830. + .6) + 140. * sin(z / 310.); }
@@ -225,6 +325,13 @@ void main() {
     if (road > 5.) c = vec3(.155, .155, .175);                      // tarmac
     if (wide > 33. ) c = mix(c, vec3(.16, .24, .12), .9);           // a strip of grass down the middle
     if (r < ${f(CITY.plaza)}) c = vec3(.40, .30, .28) * (mod(floor(p.x / 12.) + floor(p.y / 12.), 2.) < .5 ? .8 : 1.);
+    for (int i = 0; i < ${SQUARES.length}; i++) {
+      // A square of its own: paving in rings, and a hedge.
+      float d = length(p - SQUARES[i].xy), own = SQUARES[i].z;
+      if (d > own || wide > 0.) continue;
+      c = vec3(.42, .38, .34) * (mod(floor(d / 9.), 2.) < .5 ? .84 : 1.);
+      if (d > own - 9.) c = vec3(.15, .25, .11);
+    }
   } else {
     // Green baize, and the painter's idea of fields.
     c = mix(vec3(.16, .24, .12), vec3(.27, .27, .13), step(.5, hash(floor(p / 170.))));
@@ -327,9 +434,27 @@ export function createCityRenderer(stage, city) {
   const data = new Float32Array(all.length * 8);
   all.forEach((b, i) => data.set([b.x, b.y0, b.z, b.w, b.h, b.d, b.tint, b.kind], i * 8));
   attributes(gl, buffer(gl, data), 8, [[2, 4, 0], [3, 4, 4]], 1);
+  const styles = new Float32Array(all.map((b) => b.style || STYLE.plain));
+  attributes(gl, buffer(gl, styles), 1, [[5, 1, 0]], 1);
   const falls = new Float32Array(all.length).fill(1e9);
   const fallBuffer = buffer(gl, falls, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
   attributes(gl, fallBuffer, 1, [[4, 1, 0]], 1);
+  gl.bindVertexArray(null);
+
+  // One set of instances for each sort of ornament.
+  const tops = program(gl, topVS, topFS);
+  const shapes = makeCapitalModels();
+  const sorts = Object.keys(shapes).map((type) => {
+    const list = city.ornaments.filter((o) => o.type === type);
+    const own = gl.createVertexArray();
+    gl.bindVertexArray(own);
+    attributes(gl, buffer(gl, new Float32Array(shapes[type].data)), STRIDE, [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 1, 11]]);
+    attributes(gl, buffer(gl, new Float32Array(list.flatMap((o) => [o.x, o.y, o.z, o.w, o.h, o.d, ...o.color]))), 9, [[4, 4, 0], [5, 2, 4], [6, 3, 6]], 1);
+    const fell = new Float32Array(list.length).fill(1e9);
+    const fellBuffer = buffer(gl, fell, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
+    attributes(gl, fellBuffer, 1, [[7, 1, 0]], 1);
+    return { type, list, vao: own, fell, fellBuffer, count: shapes[type].data.length / STRIDE };
+  });
   gl.bindVertexArray(null);
 
   const chunks = program(gl, chunkVS, chunkFS);
@@ -365,6 +490,12 @@ export function createCityRenderer(stage, city) {
     if (changed) {
       gl.bindBuffer(gl.ARRAY_BUFFER, fallBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, falls);
+      for (const q of sorts) {
+        if (!q.list[0]?.of) continue;
+        q.list.forEach((o, i) => { q.fell[i] = o.of.fell === Infinity ? 1e9 : o.of.fell; });
+        gl.bindBuffer(gl.ARRAY_BUFFER, q.fellBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, q.fell);
+      }
     }
     if (flight.dirty.char) {
       flight.dirty.char = false;
@@ -410,7 +541,7 @@ export function createCityRenderer(stage, city) {
       bits[i * 11 + 7] = q.turn;
       bits.set(q.color, i * 11 + 8);
     }
-    for (const p of lumps ? [boxes, table, chunks] : [boxes, table]) {
+    for (const p of lumps ? [boxes, tops, table, chunks] : [boxes, tops, table]) {
       stage.common(p);
       gl.activeTexture(gl.TEXTURE7);
       gl.bindTexture(gl.TEXTURE_2D, trail);
@@ -428,6 +559,12 @@ export function createCityRenderer(stage, city) {
       if (p === boxes) {
         gl.bindVertexArray(vao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, shape.length / 6, all.length);
+      } else if (p === tops) {
+        for (const q of sorts) {
+          gl.uniform1f(p.u.uSoft, q.type === 'tomato' ? 1 : q.type === 'tree' ? -1 : 0);
+          gl.bindVertexArray(q.vao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, q.count, q.list.length);
+        }
       } else if (p === chunks) {
         gl.bindVertexArray(chunkVao);
         gl.bindBuffer(gl.ARRAY_BUFFER, chunkBuffer);

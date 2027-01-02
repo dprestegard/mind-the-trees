@@ -4,7 +4,7 @@ A farce about a US bomber wing sent, for no sane reason, to flatten General Pomi
 
 Plan the raid on a war-room map, then fly the lead bomber through it at treetop height.
 
-Status: **milestones 1 to 4 built**, 1 to 3 approved. **Milestone 5 started**: the Pluto missile (`pluto.html`) and free flight over a plain city (`pluto-flight.html`) are built; free flight now has a goal, an ending and the capital's defences, and the owner finds it fun. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
+Status: **milestones 1 to 4 built**, 1 to 3 approved. **Milestone 5 built and approved**: the Pluto missile (`pluto.html`) and free flight with the capital's defences are played, and the owner finds it fun; the film round it (`pluto-flight.html`) has been watched and needs no changes. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
 
 Earlier games to read first (copy from them, never edit them):
 - *Get Off My Dacha*: `F:\get-off-my-lawn`. The game is `play/index.html`; its `CLAUDE.md` has a code map and the owner's feedback.
@@ -167,17 +167,19 @@ Finishing the campaign, with any ending, unlocks it on the title screen. You fly
 
 Built 2027-01-01 (numbers in `sim/pluto-defences.js`), played by the owner ("fun"):
 
-- 77 guns, 14 S-75 sites and 32 searchlights on the roofs, and two S-200s outside the town. Bring the house down, or paint the street, and the crew is gone.
+- 77 guns, 14 S-75 sites and 37 searchlights on the roofs, and two S-200s outside the town. Bring the house down, or paint the street, and the crew is gone.
 - Radar sees you above about 200 feet, less when fast. Low, or in a warhead's cloud, missiles lose you.
 - A missile gives at least 3 seconds (S-200: 5). The screen says TURN when turning works. Straight on is always a hit; a hard turn held is not.
 - MiGs come head on in pairs from 40 seconds in.
 - A hit costs speed, aim and reactor heat, like a building. It never ends the flight.
 
-**Damage** *(proposed; offered 2027-01-01 and not picked, so ask again before building it)*: there is only one engine to lose. A bad hit or a building makes the film snap, and Bunting splices it and carries on a little further back. The third snap ends the showing early.
+**Damage** never ends the showing (decided 2027-01-01): a hit costs speed, aim and heat. The film snapping, and ending early at the third snap, was offered twice and left out.
 
 **The finish** (built 2027-01-01; the owner asked for a way to end it). When 85% of the city is down, only the palace matters: it stands up to every warhead, and the missile itself is the last one. Fly into it. Everything goes, and the camera draws back until you see the table, its legs and the studio lamps going out. White screen, film flapping on the reel, lights up.
 
-**The score** is the share of the city painted, the targets flattened and the final dive, given as the sum Congress votes you *(proposed)*.
+**The score** is the share of the city painted, the targets flattened and the final dive, given as the sum Congress votes you (agreed 2027-01-01). Senators Crumb, Fitch, Ransom and Pym react one by one to what you did, then vote. The best sum is kept on the title screen, apart from the saved war. Under $200 million is a small sum; $420 million is everything.
+
+**The film** (built 2027-01-01, approved 2027-01-02): a countdown and title cards, the launch, the flight with Bunting talking over it, the table, the committee. The opening can be skipped and is shown once per visit. The worn film look can be switched off on the pause card.
 
 ## Attrition without corpses
 
@@ -277,7 +279,7 @@ Each ends with something you play and judge before the next begins.
 
 - **Balance:** a steady scripted player should finish the campaign nearly every time with about half the wing left. A clumsy one should lose some raids from raid 4 on, yet still reach an ending.
 - **Fairness:** no hit without at least 3 seconds' warning; every raid winnable by at least two clearly different routes.
-- **Bonus level:** a steady scripted player reaches the final dive nearly every time. A clumsy one sometimes runs out of film. No spot where a turn can't save you from your own blast.
+- **Bonus level:** a steady scripted player reaches the final dive nearly every time. Everyone can finish; the clumsy are voted less. No spot where a turn can't save you from your own blast.
 - **Speed:** 60 frames a second at 1080p on the owner's own computer (weaker machines don't matter), with the busiest scene measured, including several mushroom clouds over the painted city.
 - **Sound:** the loudness check passes, and you listen to a busy minute at each milestone. A script can't hear tom-toms.
 - **Look:** screenshots of every model and raid, reviewed each milestone.

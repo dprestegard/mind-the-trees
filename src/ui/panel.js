@@ -6,7 +6,7 @@ const SHADES = [6, 9, 13, 20, 32, 64, 256];
 export const DEFAULTS = {
   lines: 720, shades: 32, dither: 1, planeDither: 0.12, haze: 1,
   speed: 1, agility: 1, bumps: 1, camera: 1, mouse: 1, invert: false,
-  volume: 0.8, muted: false,
+  volume: 0.8, muted: false, film: true,
 };
 
 export const PRESETS = {
