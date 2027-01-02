@@ -38,10 +38,11 @@ float bayer(vec2 p) { ivec2 q = ivec2(p) & 3; return BAYER[q.y * 4 + q.x]; }
 
 const SHADOW = `
 uniform sampler2D uShadowMap;
+uniform float uShadowHalf;       // metres from the bomber to the edge of the map
 float shadowAt(vec3 world) {
   vec3 q = world - uPlane;
   if (dot(q, uSun) > -1.) return 0.;
-  vec2 uv = vec2(dot(q, uShadowX), dot(q, uShadowY)) / 56. + .5;
+  vec2 uv = vec2(dot(q, uShadowX), dot(q, uShadowY)) / (2. * uShadowHalf) + .5;
   if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return 0.;
   return step(.5, texture(uShadowMap, uv).r);
 }
@@ -80,7 +81,7 @@ export const terrainFS = `${COMMON}${SHADOW}${NOISE}
 uniform sampler2DArray uGround;
 uniform sampler2D uLines;        // row 0 river x, row 1 road x, every 8 m
 uniform float uLineZ0;
-uniform vec3 uLakes[4];          // x, z, radius
+uniform vec3 uLakes[8];          // x, z, radius
 in vec3 vWorld, vLight;
 in float vHill, vSteep;
 out vec4 outColor;
@@ -121,7 +122,7 @@ void main() {
   if (road < 4.) { col = vec3(.80, .64, .46); layer = 8.; }
 
   float shore = abs(p.x - lineX(0, p.y)) - 17.;
-  for (int i = 0; i < 4; i++) if (uLakes[i].z > 0.) shore = min(shore, length(p - uLakes[i].xy) - uLakes[i].z);
+  for (int i = 0; i < 8; i++) if (uLakes[i].z > 0.) shore = min(shore, length(p - uLakes[i].xy) - uLakes[i].z);
   bool water = shore < 0.;
   if (shore >= 0. && shore < 4.5) { col = vec3(.80, .69, .47); layer = 8.; }
   if (water) {
@@ -315,6 +316,15 @@ void main() {
   } else if (shape == 2) {                // bird
     float y = q.y - abs(q.x) * sin(vParams.w) * .75;
     if (abs(y) > .26 - abs(q.x) * .17) discard;
+  } else if (shape == 6) {                // a dandelion seed: a ring of fluff on a stalk
+    float a = sin(vParams.w) * .5;
+    q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+    vec2 top = q - vec2(0., .35);
+    float r = length(top);
+    float spoke = abs(fract(atan(top.x, top.y) * 1.432) - .5) * r;
+    bool stalk = abs(q.x) < .07 && q.y < .35 && q.y > -.95;
+    bool tip = length(q - vec2(0., -.85)) < .15;
+    if ((r > .62 || (spoke > .1 && r < .5)) && !stalk && !tip) discard;
   } else if (shape == 4) {                // a note of music
     vec2 head = (q - vec2(-.25, -.55)) / vec2(.45, .32);
     bool stem = q.x > .08 && q.x < .26 && q.y > -.55 && q.y < .85;
@@ -357,13 +367,13 @@ precision highp float;
 layout(location = 0) in vec3 aPos;
 uniform mat4 uModel;
 uniform vec3 uPlane, uShadowX, uShadowY;
-uniform float uFlex;
+uniform float uFlex, uShadowHalf;
 void main() {
   vec3 p = aPos;
   float s = p.x / 21.5;
   p.y += uFlex * s * s;
   vec3 q = (uModel * vec4(p, 1.)).xyz - uPlane;
-  gl_Position = vec4(dot(q, uShadowX) / 28., dot(q, uShadowY) / 28., 0., 1.);
+  gl_Position = vec4(dot(q, uShadowX) / uShadowHalf, dot(q, uShadowY) / uShadowHalf, 0., 1.);
 }`;
 
 export const shadowFS = `

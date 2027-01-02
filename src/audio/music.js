@@ -4,7 +4,7 @@ import { RATE } from './dsp.js';
 import { renderTheme, THEMES } from './score.js';
 
 // These break in at once; the others wait until the last change has settled.
-const AT_ONCE = new Set(['title', 'briefing', 'warroom', 'sight', 'debrief', 'gramophone', 'pomidorov']);
+const AT_ONCE = new Set(['title', 'briefing', 'warroom', 'sight', 'debrief', 'gramophone', 'pomidorov', 'ride', 'seeds']);
 const SETTLE = 3;
 
 export function createMusic(mixer) {

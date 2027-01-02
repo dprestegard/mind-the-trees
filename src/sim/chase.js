@@ -72,7 +72,7 @@ export function createChase(rail, silos, { terrain, flight, seed = 1, flak = 1 }
   }
 
   function look() {
-    state.index = current();
+    if (!state.result) state.index = current();
     state.wagons = silos.map((_, i) => ({ ...spot(wagonZ(i)), lid: lid(i), dark: terrain.inTunnel(wagonZ(i)) }));
     state.target = state.wagons[state.index];
     state.ring = at();
@@ -121,6 +121,7 @@ export function createChase(rail, silos, { terrain, flight, seed = 1, flak = 1 }
   function finish(events) {
     state.results = state.hit.map((v) => (v ? 'hit' : 'passed'));
     state.result = state.hit.some(Boolean) ? 'hit' : 'passed';
+    if (state.result === 'hit') state.index = state.hit.lastIndexOf(true);
     state.after = AFTER;
     if (state.result === 'passed') events.push({ type: 'passed', silo: state.index });
   }

@@ -3,7 +3,7 @@
 export const SPEAKERS = {
   navigator: 'Navigator', gunner: 'Tail gunner', pomidorov: 'Pomidorov', bombardier: 'Bombardier',
   jammer: 'Gramophone', hunter: 'Radar hunter', decoy: 'Decoy', bunting: 'General Bunting',
-  fighter: 'Fighters', duster: 'Crop duster',
+  fighter: 'Fighters', duster: 'Crop duster', pilot: 'You',
 };
 
 // Said in order, more tightly each time. Each must sound new after the last.
@@ -20,6 +20,9 @@ export const LINES = {
   takeoff1: ['A milk run, they said. No poles today. Stay under the radar and mind the trees.'],
   takeoff3: ['New aeroplane, skipper. Very fast. The trees will be arriving sooner.'],
   takeoff4: ['It is dark, skipper. The trees are still there. I have checked.'],
+  takeoff5: ['She is a big girl, skipper. We will not fit between the trees. Over, please. Over.'],
+  takeoff6: ['Everybody is out today, skipper. Us, them, and somewhere a train. Mind the trees.'],
+  takeoff7: ['Reactor lit. The trees are already leaning away from us.'],
   engine: ['That was an engine.', 'We seem to have fewer engines than before.', 'Number gone. I will update the paperwork.'],
   ground: ['That was the ground, skipper.', 'The hill was there first.'],
   building: ['That was somebody\'s house.', 'We have rearranged a roof.'],
@@ -70,6 +73,25 @@ export const LINES = {
     'A little one, and very keen. Behind something solid!',
     'Another small pole. Small does not mean friendly.',
   ],
+  longpole: [
+    'LONG POLE! A very large one. Right down in the jam, or wait and turn!',
+    'That is the big pole again. It has come a long way to see us.',
+    'Long pole! It is the size of a church!',
+  ],
+  warm: ['Reactor is warm, skipper. Ease off, or find us a cloud.', 'Warm again. I have taken off my second jumper.'],
+  hot: ['It is HOT in here. Cloud, lake, or slower. Please.', 'Hot. The paint is asking questions.'],
+  ideas: ['The bombs are having ideas! Cool them down NOW!', 'One of them is humming. They must not hum!'],
+  cookoff: ['One has gone. By itself. It did not even say goodbye.', 'And another has let itself out.'],
+  coolcloud: ['Ah. Cloud. Lovely wet cloud.', 'More cloud. I could kiss it.'],
+  coollake: ['Lake. Look, we are making steam.', 'Another nice cold lake. The fish are furious.'],
+  train: ['There is a train, skipper. It has seen us. It is going FASTER.'],
+  tunnel: ['Tunnel! That is a hill, skipper! Up!', 'Another tunnel! Over the top!', 'Hill! The train goes through. We do not!', 'Up! Up! More hill!'],
+  ownbomb: ['That was our own bomb. We were asked to leave.', 'We were too near. Again. It was OUR bomb.'],
+  jam: ['The last one will not leave, skipper. It likes it here.'],
+  climb: ['Somebody has to go down and kick it. Everybody is looking at you.'],
+  ride: ['It is away! Skipper? ... Skipper, you are ON it!'],
+  wave: ['We can see your hat from here. Mind the geese, please.'],
+  seeds: ['Skipper... there was no bomb in it. It is fluff. It is all fluff.'],
   lit: ['Searchlight! We are on the stage. Get out of it!', 'He has us in the lamp. Wriggle.', 'Lit up like a shop window.'],
   dark: ['Dark again. Lovely dark.', 'He has lost us. Nobody sneeze.'],
   mist: ['Into the mist. Nobody can see us. Including me.'],
@@ -104,6 +126,10 @@ export const CALLS = {
     'Short pole {where}. Find a hill.', 'Little pole {where}.', 'Another small pole {where}.', 'A stumpy one {where}.',
     'Short pole {where}. It knows our face.',
   ],
+  s200: [
+    'Long pole {where}. Keep right down.', 'A very big pole {where}.', 'Another long one {where}.', 'The big carpentry is {where}.',
+    'Long pole {where}. It can see my mother from there.',
+  ],
   light: [
     'Searchlight {where}.', 'A big torch {where}.', 'Another lamp {where}.', 'Searchlight {where}. Do not pose.',
     'One more torch {where}.', 'A lamp {where}, looking about.', 'Torch {where}. Act natural.',
@@ -120,7 +146,7 @@ export const CALLS = {
 export const WHERE = { left: 'on the left', right: 'on the right', ahead: 'dead ahead', both: 'on both sides' };
 // One of a thing, and several.
 export const THINGS = {
-  flak: ['guns', 'lots of guns'], s75: ['a pole', 'poles'], s125: ['a short pole', 'short poles'],
+  flak: ['guns', 'lots of guns'], s75: ['a pole', 'poles'], s125: ['a short pole', 'short poles'], s200: ['a long pole', 'long poles'],
   light: ['a searchlight', 'searchlights'], unknown: ['something odd', 'odd things'],
 };
 
@@ -162,6 +188,14 @@ export const SIGHT = {
   pull: ['Pull! Pull now!', 'Now! Haul her up!', 'Up, up, up! Pull!'],
   lob: ['Up she goes. Now we leave.', 'Thrown. Do not look back. I will look back.', 'Fly, fly. She will find her own way.'],
   high: ['Bong. Off the roof. We were too high.', 'Bong. Over the door. Lower, next time.', 'Bong. She has hit his chimney.'],
+  chute: ['One each. They are very big. She goes where the washing goes.', 'Look at his sheets. Drop her upwind, and then we leave.'],
+  chase: ['They have taken them on HOLIDAY. After that train!', 'Down the line, gently. We wait for a lid, and then we wave.'],
+  hot: ['One pass. Very quick. Do not breathe on them.', 'Fast, and her hands shake. Slow, and we are shot at. Choose, darling.'],
+  drift: ['There. Look at her sail. Now LEAVE, please.', 'She is out. Turn away. Turn away!', 'Down she drifts. Go, go, go!'],
+  clear: ['Good. Further. Further than that.', 'We are leaving. She understands.', 'Do not look. I am looking.'],
+  blast: ['Oh. Oh, that is much bigger than on the label.', 'My eyebrows! Look at it. LOOK at it.', 'They will have felt that at home.'],
+  wagon: ['A wagon! On the move! Oh, I am weeping.', 'And the next. Punctual to the last.', 'All change, please.'],
+  clang: ['Clang. The lid was shut.', 'Clang. She has bounced off a train.', 'Clang. Wait for the lid, please.'],
   clean: ['All three. In a row. Like corks at a wedding.'],
 };
 
@@ -176,6 +210,8 @@ export const LATE = {
   silo: ['Tail gunner. Something large has gone up back there. In its underwear.'],
   mig: ['Tail gunner. He has gone, sir. I waved.'],
   light: ['Tail gunner. Somebody is waving a very big torch.'],
+  heat: ['Tail gunner. My sandwich has toasted itself, sir.'],
+  train: ['Tail gunner. We have just overtaken a train, sir. They waved.'],
 };
 
 export const POMIDOROV = [
@@ -197,5 +233,32 @@ export const POMIDOROV_STORM = [
   'You will catch your death. I hope.',
   'My barometer warned me about you.',
 ];
+export const POMIDOROV_HOME = [
+  'That is my HOUSE. I LIVE there!',
+  'I am in the greenhouse! There is a lot of GLASS in a greenhouse!',
+  'Forty rows of beans, and you come now!',
+  'You are blowing on my seedlings!',
+];
+export const POMIDOROV_TRAIN = [
+  'You are making the train late! It has NEVER been late!',
+  'All of you? All at ONCE? I have only six chairs!',
+  'The beet harvest will be all over the line!',
+  'My cousin is on that train!',
+];
+export const POMIDOROV_GLOW = [
+  'Why is it GREEN? Why are you green?',
+  'My cucumbers are leaning toward you!',
+  'I can read my newspaper by you. At NIGHT!',
+  'The hens have all laid at once!',
+];
+// The last few minutes of the war.
+export const FINALE = {
+  kick: ['Nobody is to tell my wife about this.'],
+  cork: ['Wait. Wait! That one is not READY!'],
+  truth: ['... Dandelions. They ARE dandelions. I was RIGHT. I was right!'],
+  sorry: ['Of course they are dandelions! What did you think they were?'],
+  sneeze: ['Ah... aah... AAAH-CHOO!'],
+  lone: ['Geese! Sorry! Sorry, madam!', 'Excuse me! Coming through!', 'Is that somebody\'s SHIRT?', 'Left a bit! Your OTHER left!'],
+};
 export const POMIDOROV_WALTZ = ['Who is playing that waltz? Turn it OFF!', 'Eleven days of that waltz I suffered. ELEVEN!'];
 export const POMIDOROV_SILO = ['My silo! That was my second-best silo!', 'You have popped it! Do you know what they COST?'];

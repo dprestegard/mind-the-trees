@@ -9,6 +9,11 @@ export const MEDALS = {
   tourism: ['Certificate of Sightseeing', 'You went all that way and left it just as you found it.'],
   conduct: ['Good Conduct Ribbon', 'Every engine came home.'],
   partial: ['Star of Partial Return', 'Most of the aeroplane, most of the way.'],
+  ride: ['The Long Way Down, with Bar', 'For conspicuous horsemanship. Not one goose was inconvenienced.'],
+  rodeo: ['The General\'s Spurs', 'Rode an unbroken bomb for twenty-five seconds and let go of nothing but the hat.'],
+  goosed: ['Order of the Goose, Entangled', 'For hitting nearly everything there was up there, and waving at the rest.'],
+  train: ['The Stationmaster\'s Whistle', 'Three wagons, all on time.'],
+  upwind: ['The Weathercock, in Silver', 'For reading another man\'s washing without comment.'],
   attendance: ['Certificate of Attendance', 'For attending a war, briefly.'],
 };
 
@@ -22,6 +27,9 @@ export const POSTCARDS = [
   'We share the spare room with two geese. The geese have the bed.',
   'Nobody here has heard of the moles either. Please do not tell the General.',
   'Home the week after next. Please widen the hatches.',
+  'We are bottling. There are four hundred jars and the General says that is only the gooseberries.',
+  'We were in the train. It was going so fast. They gave us tea in glasses. Nobody spilled any.',
+  'The General has put us in charge of a bed of his own. He checks it at night with a lantern.',
 ];
 
 // What HQ says when it finds you another aeroplane.

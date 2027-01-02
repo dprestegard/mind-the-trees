@@ -16,7 +16,7 @@ import { planFor } from './raid.mjs';
 
 const MOST_A_MINUTE = 6;
 const NEWS = new Set([
-  ...['takeoff', 'takeoff1', 'takeoff3', 'takeoff4', 'engine', 'ground', 'building', 'snag', 'bail', 'finish', 'launch', 'shortpole',
+  ...['takeoff', 'takeoff1', 'takeoff3', 'takeoff4', 'takeoff5', 'takeoff6', 'takeoff7', 'longpole', 'ownbomb', 'tunnel', 'hot', 'ideas', 'cookoff', 'engine', 'ground', 'building', 'snag', 'bail', 'finish', 'launch', 'shortpole',
     'flakwarn', 'flakhit', 'missilehit', 'mighit', 'lit', 'mig', 'migfriend', 'lostjammer', 'losthunter', 'lostdecoy', 'lostfighter', 'lostduster', 'out']
     .flatMap((k) => LINES[k]),
   ...Object.values(SIGHT).flat(),

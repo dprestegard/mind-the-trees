@@ -37,6 +37,25 @@ export const BRIEFINGS = {
     { slide: 'friends', line: 'Fighters will escort you, and a rubber bomber will follow. Do not confuse them.' },
     { slide: 'string', line: 'The usual, in one go. One button. Dismissed.', hold: 3.5 },
   ],
+  5: [
+    { slide: 'title', line: 'We have followed Pomidorov home. He has a garden. He goes there on purpose.' },
+    { slide: 'gardens', line: 'He gardens. You see? He GARDENS. Look at his hands. Look at what he is holding.' },
+    { slide: 'wide', line: 'So you will take the B-52. Eight jets. It is wider than the gaps between the trees. That is the trees\' problem.' },
+    { slide: 'long', line: 'They have a long pole now. It sees you from the next province. It does not see you down in the jam.' },
+    { slide: 'wash', line: 'One very big bomb a silo, on a parachute. It goes where the wind goes. Watch his washing. Drop upwind, then leave. Leave a lot. Dismissed.', hold: 7.5 },
+  ],
+  6: [
+    { slide: 'title', line: 'Nobody has slept. Sit down. Stand up. There is a patch on the croquet lawn.' },
+    { slide: 'patch', line: 'A brown patch. By the third hoop. It was green on Tuesday. I have put a guard on it.' },
+    { slide: 'everyone', line: 'He will have everything out today. Long poles, short poles, guns, his cousin. So we send everybody too.' },
+    { slide: 'train', line: 'And he has put the silos on a train. A TRAIN. Chase it up the line, and mind the tunnels. Dismissed. Not you, Patch.', hold: 7 },
+  ],
+  7: [
+    { slide: 'title', line: 'There is no reason for this one. You have stopped asking, and I am grateful.' },
+    { slide: 'atom', line: 'The X-6. It runs on an atom. It need never land. We did not think about that as much as we might.' },
+    { slide: 'hot', line: 'Fast makes it hot. Hot makes the bombs have ideas. Cool off in clouds, and over lakes. Never say "hot" near the bombs.' },
+    { slide: 'last', line: 'One pass. Very fast. Three silos. The last bomb sticks a little. I expect somebody will think of something.', hold: 6.5 },
+  ],
 };
 
 export const SECONDS_A_SLIDE = 5.5;

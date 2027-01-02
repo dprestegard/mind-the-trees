@@ -68,7 +68,7 @@ export function createBriefing(canvas, { speak, caption, click, done }) {
     title() {
       words('OPERATION', 258, 62, 26);
       words(raid.name.toUpperCase(), 258, 90, 30, '#9c2a1e');
-      words(`RAID ${['ONE', 'TWO', 'THREE', 'FOUR'][raid.number - 1]}. EYES ONLY. BOTH EYES.`, 258, 112, 12);
+      words(`RAID ${['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'][raid.number - 1]}. EYES ONLY. BOTH EYES.`, 258, 112, 12);
       dandelion(196, 134, 1.3, true);
       dandelion(322, 134, 1.3, false);
     },
@@ -280,6 +280,190 @@ export function createBriefing(canvas, { speak, caption, click, done }) {
       disc(324, 88, 1.5, '#2b2418');
       words('NOT YOU', 318, 134, 13);
       words('KEYS 1 2 3', 258, 158, 12);
+    },
+    gardens() {
+      words('SUBJECT, AT HOME', 258, 36, 17, '#9c2a1e');
+      rect(160, 128, 196, 30, '#7aa04c');
+      for (let r = 0; r < 2; r++) {
+        rect(166, 134 + r * 12, 184, 5, '#6c4a30');
+        for (let x = 170; x < 348; x += 11) line('#3f7a34', 2, [x, 134 + r * 12], [x + 2, 128 + r * 12]);
+      }
+      rect(286, 84, 56, 40, '#c89858');
+      shape('#8c3a2c', [278, 84], [314, 60], [350, 84]);
+      rect(298, 94, 12, 11, '#f8dc80');
+      // The man himself, with a watering can.
+      shape('#8c3a34', [206, 88], [234, 88], [240, 130], [200, 130]);
+      disc(220, 78, 11, '#f0b090');
+      shape('#e8d48c', [202, 72], [238, 72], [229, 62], [211, 62]);
+      shape('#4a3428', [211, 82], [220, 78], [229, 82], [220, 86]);
+      rect(240, 100, 16, 13, '#8c959c');
+      line('#8c959c', 3, [256, 110], [268, 100]);
+      disc(246, 106, 20, '#00000000');
+      g.strokeStyle = '#c8382a';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(252, 106, 22, 0, 7);
+      g.stroke();
+      words('WHAT IS THIS', 252, 56, 12, '#c8382a');
+    },
+    wide() {
+      words('THE B-52', 258, 36, 18, '#9c2a1e');
+      shape('#b9bcae', [254, 54], [258, 46], [262, 54], [264, 142], [252, 142]);
+      shape('#a4a894', [252, 74], [166, 118], [166, 125], [252, 98]);
+      shape('#a4a894', [264, 74], [350, 118], [350, 125], [264, 98]);
+      shape('#a4a894', [252, 128], [230, 142], [252, 140]);
+      shape('#a4a894', [264, 128], [286, 142], [264, 140]);
+      for (const k of [0.3, 0.55]) for (const side of [-1, 1]) for (const d of [-4, 2]) rect(258 + side * 92 * k + d, 74 + 46 * k - 8, 4, 14, '#55584c');
+      for (const x of [176, 340]) pine(x, 158, 1.5);
+      line('#9c2a1e', 1.5, [168, 110], [348, 110]);
+      words('DOES NOT FIT', 258, 158, 13, '#9c2a1e');
+    },
+    long() {
+      words('THE S-200 "LONG POLE"', 258, 36, 15, '#9c2a1e');
+      ground(146);
+      g.save();
+      g.translate(196, 138);
+      g.rotate(-0.8);
+      rect(-4, -6, 108, 12, '#dfe2dc');
+      shape('#dfe2dc', [104, -6], [126, 0], [104, 6]);
+      for (const y of [-12, 7]) rect(0, y, 44, 6, '#8a2a22');
+      shape('#8a2a22', [-2, -6], [18, -6], [-6, -20]);
+      shape('#8a2a22', [-2, 6], [18, 6], [-6, 20]);
+      g.restore();
+      words('SEES THE NEXT', 318, 84, 12);
+      words('PROVINCE', 318, 96, 12);
+      for (let x = 286; x < 356; x += 9) pine(x, 146, 0.8);
+      line('#3d5a8a', 1, [284, 130], [356, 130]);
+      words('NOT DOWN HERE', 320, 125, 11, '#2e6a2e');
+    },
+    wash() {
+      words('HIS WASHING', 258, 36, 18, '#9c2a1e');
+      ground(146);
+      const blow = Math.sin(t * 4) * 2;
+      for (const x of [172, 232]) rect(x, 104, 3, 42, '#5a4030');
+      line('#2b2418', 1, [173, 105], [233, 105]);
+      for (let i = 0; i < 4; i++) shape(['#f4f0e4', '#c8382a', '#3d5a8a', '#f4f0e4'][i], [177 + i * 14, 105], [187 + i * 14, 105], [201 + i * 14 + blow, 122], [191 + i * 14 + blow, 126]);
+      line('#3d5a8a', 2, [180, 88], [222, 88]);
+      shape('#3d5a8a', [222, 83], [232, 88], [222, 93]);
+      words('WIND', 204, 80, 12, '#3d5a8a');
+      // And where to drop, if that is so.
+      shape('#c8382a', [268, 72], [276, 60], [292, 60], [300, 72]);
+      line('#2b2418', 1, [270, 72], [284, 88], [298, 72]);
+      rect(280, 88, 8, 16, '#2b2418');
+      g.setLineDash([4, 3]);
+      line('#2b2418', 1.5, [290, 106], [304, 124], [322, 140]);
+      g.setLineDash([]);
+      disc(328, 146, 11, '#8c8578');
+      disc(328, 146, 6, '#c8382a');
+      words('DROP UPWIND. LEAVE.', 290, 163, 12, '#9c2a1e');
+    },
+    patch() {
+      words('THE PATCH', 258, 36, 20, '#9c2a1e');
+      rect(160, 48, 196, 106, '#6fa048');
+      for (let x = 160; x < 356; x += 28) rect(x, 48, 14, 106, '#7cae52');
+      for (const [x, y] of [[190, 78], [258, 66], [320, 90], [216, 128]]) {
+        g.strokeStyle = '#f4ead0';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(x, y, 8, Math.PI, 0);
+        g.lineTo(x + 8, y + 8);
+        g.moveTo(x - 8, y);
+        g.lineTo(x - 8, y + 8);
+        g.stroke();
+      }
+      shape('#8a6a3c', [300, 118], [318, 110], [338, 116], [340, 130], [320, 138], [302, 132]);
+      line('#c8382a', 2, [286, 104], [300, 114]);
+      // Its guard.
+      rect(342, 104, 9, 20, '#3a4030');
+      disc(346, 99, 5, '#e8ac88');
+      disc(346, 95, 6, '#5a6440');
+      words('NOT FUNNY', 262, 150, 13, '#2b2418');
+    },
+    everyone() {
+      words('EVERYTHING THEY HAVE', 258, 36, 16, '#9c2a1e');
+      ground(150);
+      for (let i = 0; i < 9; i++) {
+        const x = 168 + i * 21;
+        const k = [1, 0.5, 1.5, 0.7, 1, 0.5, 1.5, 0.6, 1][i];
+        line('#dfe2dc', 5 * k, [x, 148], [x + 18 * k, 148 - 42 * k]);
+        line('#8a2a22', 5 * k, [x + 15 * k, 148 - 35 * k], [x + 18 * k, 148 - 42 * k]);
+      }
+      for (let i = 0; i < 14; i++) disc(176 + i * 13, 62 + Math.sin(i * 2.4) * 14, 4, '#2b2418');
+      disc(340, 134, 6, '#f0b090');
+      rect(334, 140, 12, 10, '#8c3a34');
+      words('COUSIN', 334, 124, 10);
+    },
+    train() {
+      words('ON A TRAIN', 258, 36, 20, '#9c2a1e');
+      rect(160, 140, 196, 3, '#2b2418');
+      for (let x = 162; x < 356; x += 9) rect(x, 143, 4, 3, '#5a4030');
+      shape('#7a8a62', [318, 140], [330, 92], [356, 78], [356, 140]);
+      disc(340, 136, 13, '#1b1e15');
+      const go = (t * 9) % 4;
+      for (let i = 0; i < 3; i++) {
+        const x = 168 + i * 36 + go;
+        rect(x, 128, 32, 7, '#4a5a44');
+        disc(x + 7, 138, 4, '#2b2418');
+        disc(x + 25, 138, 4, '#2b2418');
+        shape('#8c8578', [x + 5, 128], [x + 27, 128], [x + 24, 120], [x + 8, 120]);
+        if (i === 1) shape('#c8382a', [x + 12, 120], [x + 16, 104], [x + 20, 120]);
+      }
+      rect(280 + go, 118, 34, 17, '#2b2418');
+      rect(304 + go, 108, 5, 10, '#2b2418');
+      for (let i = 0; i < 5; i++) disc(302 - i * 15 + go, 98 - i * 5, 5 + i * 1.6, '#c9c2a8');
+      shape('#b9bcae', [172, 74], [212, 76], [222, 81], [172, 84]);
+      shape('#a4a894', [188, 79], [176, 92], [186, 92], [202, 79]);
+      words('LID OPEN? WAVE.', 232, 163, 12, '#9c2a1e');
+    },
+    atom() {
+      words('THE X-6', 258, 36, 20, '#9c2a1e');
+      shape('#d8dad2', [166, 92], [184, 84], [320, 84], [346, 90], [330, 100], [184, 100]);
+      shape('#b8bab2', [230, 92], [204, 130], [232, 130], [276, 94]);
+      shape('#c8382a', [168, 88], [160, 58], [176, 58], [196, 86]);
+      for (const k of [1.15, 0.8]) disc(262, 92, 11 * k, k > 1 ? '#2b2418' : '#b8f060');
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * 6.283 - 1.57;
+        shape('#2b2418', [262, 92], [262 + Math.cos(a - 0.45) * 8, 92 + Math.sin(a - 0.45) * 8], [262 + Math.cos(a + 0.45) * 8, 92 + Math.sin(a + 0.45) * 8]);
+      }
+      words('NEVER LANDS', 300, 70, 13);
+      words('(WE ARE LOOKING INTO IT)', 268, 152, 12, '#9c2a1e');
+    },
+    hot() {
+      words('FAST IS HOT', 258, 36, 20, '#9c2a1e');
+      rect(182, 54, 14, 78, '#c9c2a8');
+      const up = 46 + Math.sin(t * 2) * 22;
+      rect(182, 132 - up, 14, up, '#c8382a');
+      disc(189, 138, 13, '#c8382a');
+      // A bomb with an idea.
+      shape('#3d4a3a', [232, 92], [262, 92], [270, 102], [262, 112], [232, 112]);
+      shape('#3d4a3a', [232, 92], [222, 84], [222, 120], [232, 112]);
+      disc(254, 100, 2, '#f4ead0');
+      disc(262, 100, 2, '#f4ead0');
+      disc(262, 74, 8, '#f8dc60');
+      rect(259, 81, 6, 4, '#8c8578');
+      words('AN IDEA', 286, 66, 12);
+      disc(312, 128, 9, '#fffdf0');
+      disc(324, 124, 12, '#fffdf0');
+      disc(338, 128, 9, '#fffdf0');
+      shape('#6a9ac8', [290, 148], [350, 146], [340, 156], [300, 157]);
+      words('CLOUD. LAKE. AAH.', 308, 110, 12, '#3d5a8a');
+      words('THEY CAN HEAR YOU', 232, 156, 12, '#9c2a1e');
+    },
+    last() {
+      rect(150, 18, 216, 148, '#2a2038');
+      words('THREE SILOS', 258, 38, 20, '#f2c14e');
+      for (let i = 0; i < 3; i++) {
+        disc(190 + i * 54, 130 - i * 16, 15, '#8c8578');
+        disc(190 + i * 54, 130 - i * 16, 9, '#c8382a');
+        words(`${i + 1}`, 190 + i * 54, 135 - i * 16, 15, '#f4ead0');
+      }
+      g.setLineDash([5, 4]);
+      line('#b8f060', 2, [160, 120], [260, 90], [350, 62]);
+      g.setLineDash([]);
+      shape('#d8dad2', [330, 62], [356, 54], [350, 68]);
+      words('ONE PASS', 196, 92, 14, '#b8f060');
+      words('STICKS A LITTLE', 312, 138, 12, '#f4ead0');
+      line('#f4ead0', 1, [312, 128], [300, 110]);
     },
     // The later attacks, a picture and hardly a word.
     skip() {

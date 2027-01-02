@@ -13,6 +13,9 @@ const LEAF = 1;
 const BIRD = 2;
 const CHIP = 3;
 const NOTE = 4;
+const SEED = 6;
+const FLUFF = [[1, 1, 0.96], [0.97, 0.95, 0.86], [1, 0.98, 0.9]];
+const STEAM = [[0.97, 0.98, 1], [0.88, 0.9, 0.93]];
 const FLAME = [[1, 0.92, 0.56], [1, 0.62, 0.2], [0.9, 0.34, 0.16]];
 const TINSEL = [[0.92, 0.95, 1], [0.72, 0.78, 0.86], [1, 0.95, 0.7]];
 
@@ -36,6 +39,12 @@ export function createEffects(world, craft) {
   let jetWait = 0;
   let shotWait = 0;
   const bursts = [];      // parachutes owed by friends
+  const stoves = (world.map.yard || []).filter((y) => y.stove);
+  const { rail } = world.map;
+  let wind = { x: 2.5, z: 0 };
+  let stoveWait = 0;
+  let trainWait = 0;
+  let rideWait = 0;
 
   function add(p) {
     if (particles.length >= MAX) particles.shift();
@@ -98,11 +107,17 @@ export function createEffects(world, craft) {
     }));
   }
 
+  const chipsUp = (at, n) => burst(n, at, () => ({
+    vx: spread(24), vy: 12 + rnd() * 30, vz: spread(24), life: 1.2 + rnd(), size: 0.5 + rnd(), shape: CHIP,
+    color: pick([[0.45, 0.32, 0.2], [0.34, 0.42, 0.2], [0.55, 0.53, 0.5]]), fall: 22,
+  }));
+
   // What the raid's events look like. These happen out in the world.
   function war(e) {
     const at = [e.x, e.y, e.z];
     switch (e.type) {
       case 'launch':
+        if (e.kind === 's200') boom([e.x, e.y + 6, e.z], 3.2, [0.8, 0.76, 0.7]);
         burst(46, at, () => ({
           vx: spread(26), vy: rnd() * 8, vz: spread(26), life: 2 + rnd() * 2, size: 3 + rnd() * 3, grow: 5,
           alpha: 0.85, color: pick([[0.92, 0.9, 0.86], [0.76, 0.72, 0.68]]), drag: 1.5,
@@ -116,6 +131,41 @@ export function createEffects(world, craft) {
       case 'groundburst':
         boom(at, 2);
         burst(30, at, () => ({ vx: spread(26), vy: 8 + rnd() * 30, vz: spread(26), life: 1 + rnd(), size: 0.5 + rnd(), shape: CHIP, color: pick([[0.45, 0.32, 0.2], [0.34, 0.42, 0.2]]), fall: 22 }));
+        break;
+      // The last three raids, and the last bomb.
+      case 'cookoff':
+        boom([e.x, e.y - 45, e.z - 60], 2.4);
+        break;
+      case 'bonk':
+        if (e.kind === 'flak') boom(at, 1.2, [0.14, 0.12, 0.16]);
+        else {
+          burst(e.kind === 'geese' ? 70 : 34, at, () => ({
+            vx: spread(20), vy: spread(16), vz: 60 + spread(20), life: 1 + rnd() * 1.6, size: 0.4 + rnd() * 0.6, shape: LEAF, spin: spread(12), fall: 5, drag: 1.6,
+            color: pick(e.kind === 'geese' ? FLUFF : [[0.78, 0.2, 0.16], [0.95, 0.94, 0.88], [0.3, 0.42, 0.66], [0.93, 0.76, 0.3]]),
+          }));
+        }
+        break;
+      case 'arrive':
+        boom([e.x, e.y + 3, e.z], 1.4, [0.8, 0.76, 0.7]);
+        chipsUp([e.x, e.y + 3, e.z], 50);
+        break;
+      case 'cork':
+        boom([e.x, e.y + 6, e.z], 2.6, [0.86, 0.83, 0.78]);
+        burst(70, [e.x, e.y + 4, e.z], () => ({
+          vx: spread(38), vy: rnd() * 10, vz: spread(38), life: 2.4 + rnd() * 2, size: 3 + rnd() * 4, grow: 6, alpha: 0.85, color: pick(STEAM), drag: 1.4,
+        }));
+        break;
+      case 'seeds':
+        burst(26, at, () => ({ vx: spread(40), vy: spread(40), vz: spread(40), life: 1.2 + rnd(), size: 10 + rnd() * 9, grow: 16, alpha: 0.85, color: pick(FLUFF), drag: 1.6 }));
+        burst(1300, at, () => {
+          const a = rnd() * 6.283;
+          const up = spread(1);
+          const out = Math.sqrt(1 - up * up) * (30 + rnd() * 190);
+          return {
+            vx: Math.cos(a) * out, vy: up * 150, vz: Math.sin(a) * out, life: 9 + rnd() * 6, size: 1.3 + rnd() * 2.2, shape: SEED,
+            color: pick(FLUFF), phase: spread(0.4), spin: spread(0.5), fall: 2.2, drag: 0.85,
+          };
+        });
         break;
       case 'flakfire':
         burst(3, [e.x + spread(2), e.y + 5, e.z + spread(2)], () => ({ vx: spread(3), vy: 8, vz: spread(3), life: 0.12 + rnd() * 0.1, size: 2.2, grow: 8, color: pick(FLAME), glow: true }));
@@ -275,9 +325,66 @@ export function createEffects(world, craft) {
     }
   }
 
+  // Stoves, trains and seeds: whatever is going on down there without you.
+  function country(dt, state, { chase, ride, heat }) {
+    stoveWait -= dt;
+    if (stoves.length && stoveWait <= 0) {
+      stoveWait = 0.13;
+      for (const y of stoves) {
+        if (Math.abs(y.z - state.z) > 2200) continue;
+        add({
+          x: y.x + spread(0.4), y: world.terrain.groundAt(y.x, y.z) + y.h + 1, z: y.z + spread(0.4),
+          vx: wind.x + spread(0.5), vy: 4 + rnd(), vz: wind.z + spread(0.5), life: 5.5, size: 1.1, grow: 1.9, alpha: 0.7, color: [0.9, 0.89, 0.9],
+        });
+      }
+    }
+    trainWait -= dt;
+    if (rail && trainWait <= 0) {
+      trainWait = 0.06;
+      const z = (chase?.train?.z ?? rail.start + 620) + 266;
+      if (Math.abs(z - state.z) < 2400 && !world.terrain.inTunnel(z)) {
+        const fast = chase?.train ? 1 : 0.35;
+        add({
+          x: world.terrain.railX(z) + spread(0.5), y: world.terrain.bedAt(z) + 8.5, z, vx: spread(2), vy: 9 + rnd() * 4, vz: fast * 30,
+          life: 2.6 + rnd(), size: 1.8, grow: 4.4, alpha: 0.8, color: pick([[0.9, 0.88, 0.86], [0.5, 0.47, 0.48], [0.72, 0.7, 0.7]]), drag: 1.2,
+        });
+      }
+    }
+    // Steam, wherever a hot aeroplane meets something wet.
+    if (heat?.cooling && heat.heat > 0.3 && rnd() < 0.7) {
+      const [wx, wz] = wake(state, 0.5);
+      add({ x: state.x + spread(5), y: state.y + spread(1.5), z: state.z + spread(6), vx: wx, vy: 3, vz: wz, life: 1 + rnd() * 0.6, size: 1.2, grow: 6, alpha: 0.4, color: pick(STEAM), drag: 1 });
+    }
+    if (!ride) return;
+    rideWait -= dt;
+    if (rideWait > 0) return;
+    rideWait = 0.03;
+    const [x, y, z] = ride.state.at;
+    if (ride.state.stage === 'ride') {
+      // Bits of sky, so that you can see how fast it is going past.
+      burst(2, [x + spread(50), y - 60 + spread(34), z + 130 + spread(30)], () => ({ life: 2, size: 0.45 + rnd() * 0.5, alpha: 0.5, color: STEAM[0] }));
+    } else if (ride.state.stage === 'boom') {
+      const at = ride.state.silo;
+      const high = ride.missile();
+      if (high !== null) {
+        for (let i = 0; i < 2; i++) add({ x: at.x + spread(1), y: at.y + high - 3 - i * 3, z: at.z + spread(1), vy: -30, life: 0.25, size: 3.4, grow: 5, color: pick(FLAME), glow: true });
+        add({ x: at.x + spread(2), y: at.y + high - 9, z: at.z + spread(2), vx: spread(3), vy: -12, vz: spread(3), life: 4.5, size: 3, grow: 3.4, alpha: 0.85, color: pick(STEAM), drag: 1 });
+      } else if (ride.state.t <= 1.6) {
+        add({ x: at.x + spread(3), y: at.y + 7, z: at.z + spread(3), vx: spread(3), vy: 8, vz: spread(3), life: 1.6, size: 1.4, grow: 3, alpha: 0.7, color: [0.6, 0.57, 0.56] });
+      } else {
+        const fall = 318 - (ride.state.t - 6.2) * 13;
+        add({
+          x: at.x + 22 + spread(130), y: at.y + fall + spread(70), z: at.z - 40 + spread(130), vx: 3 + spread(2), vy: -1.5 + spread(1), vz: spread(2),
+          life: 7, size: 0.9 + rnd() * 1.3, shape: SEED, color: pick(FLUFF), phase: spread(0.4), spin: spread(0.5),
+        });
+      }
+    }
+  }
+
   // Returns the noises the countryside makes about all this.
-  function update(dt, state, b, raid = null) {
+  function update(dt, state, b, raid = null, extra = {}) {
     if (raid) raidAir(dt, raid);
+    country(dt, state, extra);
     const heard = [];
     const pos = [state.x, state.y, state.z];
     const flying = state.phase === 'fly' || state.phase === 'falling';
@@ -402,6 +509,28 @@ export function createEffects(world, craft) {
     return heard;
   }
 
+  // Somebody has sneezed, in the middle of all that.
+  function sneeze(x, y, z) {
+    for (const p of particles) {
+      if (p.shape !== SEED) continue;
+      const d = [p.x - x, p.y - y, p.z - z];
+      const far = Math.hypot(...d) || 1;
+      const push = 900 / (far + 12);
+      p.vx += (d[0] / far) * push;
+      p.vy += (d[1] / far) * push;
+      p.vz += (d[2] / far) * push;
+      p.spin += spread(5);
+    }
+  }
+
+  // Flak that was waiting for you on the way down.
+  function barrage(x, y, z) {
+    burst(16, [x, y, z], () => ({
+      vx: spread(26), vy: spread(18), vz: spread(12), life: 4 + rnd(), size: 3 + rnd() * 3, grow: 1.6, alpha: 0.9, color: [0.14, 0.12, 0.16], drag: 2.6,
+    }));
+    burst(8, [x, y, z], () => ({ vx: spread(26), vy: spread(18), vz: spread(8), life: 0.3 + rnd() * 0.5, size: 4, grow: 9, color: pick(FLAME), glow: true, drag: 2 }));
+  }
+
   // A bomb taking a hop across the grass.
   function skip(x, y, z) {
     burst(14, [x, y + 0.5, z], () => ({ vx: spread(14), vy: 3 + rnd() * 9, vz: spread(14), life: 0.6 + rnd() * 0.6, size: 0.6 + rnd() * 0.7, shape: CHIP, color: pick([[0.45, 0.32, 0.2], [0.34, 0.42, 0.2]]), fall: 18 }));
@@ -409,6 +538,16 @@ export function createEffects(world, craft) {
 
   // What a bomb did to a silo, seen from above.
   function silo(kind, x, y, z) {
+    if (kind === 'big') {
+      // Rather more than it said on the label: a ball, a ring and a stalk.
+      boom([x, y + 12, z], 3.4, [0.52, 0.42, 0.36]);
+      burst(60, [x, y + 3, z], (i) => ({
+        vx: Math.cos(i * 0.105) * 90, vy: 2, vz: Math.sin(i * 0.105) * 90, life: 1.6 + rnd() * 0.6, size: 4, grow: 9, alpha: 0.7, color: [0.86, 0.78, 0.64], drag: 1.1,
+      }));
+      burst(46, [x, y + 8, z], () => ({ vx: spread(9), vy: 14 + rnd() * 44, vz: spread(9), life: 3.4 + rnd() * 2, size: 5 + rnd() * 4, grow: 4, alpha: 0.85, color: pick([[0.5, 0.4, 0.34], [0.7, 0.58, 0.46], [0.36, 0.3, 0.3]]), drag: 0.9 }));
+      chipsUp([x, y + 4, z], 90);
+      return;
+    }
     if (kind === 'hit') {
       boom([x, y + 3, z], 1.6);
       burst(30, [x, y + 3, z], () => ({ vx: spread(40), vy: 10 + rnd() * 30, vz: spread(40), life: 1.2 + rnd(), size: 0.35 + rnd() * 0.5, shape: CHIP, color: pick(FLAME), glow: true, fall: 20 }));
@@ -421,7 +560,13 @@ export function createEffects(world, craft) {
   }
 
   return {
-    handle, update, silo, skip, particles, falling, stumps, chutes, souvenirs, cows,
+    handle, update, silo, skip, sneeze, barrage, particles, falling, stumps, chutes, souvenirs, cows,
+    set wind(v) {
+      wind = v;
+    },
+    get wind() {
+      return wind;
+    },
     get wedged() {
       return wedged;
     },

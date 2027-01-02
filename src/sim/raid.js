@@ -73,6 +73,17 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
     };
   }
 
+  // Nobody flies home from the last raid in the usual way: on to the bomb that
+  // will not leave. Also straight from the title, for a look.
+  function ride(events = []) {
+    state.phase = 'finale';
+    state.sight = null;
+    defences.clear();
+    finale = createFinale(map.silos[map.silos.length - 1], { terrain, seed });
+    state.finale = finale.state;
+    events.push({ type: 'finale' });
+  }
+
   // input: { x, y, throttle, release, chaff, gadget, order (0-2 or null) }
   function step(dt, input = EMPTY) {
     const events = [];
@@ -97,14 +108,8 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
     if (state.phase === 'sight') {
       events.push(...sight.step(dt, input));
       if (sight.state.done && map.finale) {
-        // Nobody flies home from this one in the usual way.
         state.results = sight.state.results.slice();
-        state.phase = 'finale';
-        state.sight = null;
-        defences.clear();
-        finale = createFinale(map.silos[map.silos.length - 1], { terrain, seed });
-        state.finale = finale.state;
-        events.push({ type: 'finale' });
+        ride(events);
       } else if (sight.state.done) {
         state.results = sight.state.results.slice();
         state.phase = 'out';
@@ -151,7 +156,7 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
   }
 
   return {
-    state, step, flight, defences, wing, outlook, plan, craft,
+    state, step, ride, flight, defences, wing, outlook, plan, craft,
     heat,
     get finale() {
       return finale;

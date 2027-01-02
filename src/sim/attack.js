@@ -390,5 +390,5 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     return events;
   }
 
-  return { state, step, cue, lid };
+  return { state, step, cue, lid, rule };
 }

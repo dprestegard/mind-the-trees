@@ -36,7 +36,7 @@ const wingY = (x) => station(x, 1);
 const leadZ = (x) => station(x, 2);
 const trailZ = (x) => station(x, 3);
 
-const ring = (z, y, a, b = a) => ({ z, y, a, b });
+export const ring = (z, y, a, b = a) => ({ z, y, a, b });
 
 const BODY = [
   [-16.2, 0.55, 0.3, 0.36], [-14.6, 0.45, 0.5, 0.6], [-11, 0.25, 0.86, 1.0], [-6, 0.08, 1.14, 1.32],
@@ -103,7 +103,7 @@ function wing(m, side) {
 }
 
 // One jet engine: a long can with a dark mouth and a sooty pipe.
-function jet(m, x, y, z0, z1, r) {
+export function jet(m, x, y, z0, z1, r) {
   const long = z1 - z0;
   m.map = (p, e) => [(p[2] - z0) / long, e ? e.angle : 0, SKIN.nacelle];
   loft(m, [
@@ -165,7 +165,7 @@ function fittings(m, glass) {
   }
 }
 
-function head() {
+export function head() {
   const m = mesh(SKIN.flat);
   ball(m, 0, -0.34, 0, 0.3, [108, 118, 80], 8, 0.7);
   ball(m, 0, 0, 0.02, 0.22, SKINTONE, 10);
@@ -185,12 +185,12 @@ export const HEADS = [
 
 // A moving surface behind a hinge line, which may be swept: it turns about
 // `axis`, the line of the hinge itself.
-function surface(stations, ax, k) {
+export function surface(stations, ax, k) {
   const m = mesh(SKIN.tail, 0.16);
   foil(m, stations, ax, k);
   return m;
 }
-const unit = (v) => {
+export const unit = (v) => {
   const l = Math.hypot(...v);
   return v.map((c) => c / l);
 };

@@ -324,6 +324,95 @@ function spray(r) {
   return out;
 }
 
+// ---- the last three raids ----
+
+// A great deal of bomb, all at once, and then the country answering.
+function bigBlast(r) {
+  const out = buffer(4.4);
+  add(out, burst(r, 0.2, 'highpass', between(r, 500, 900), 0.7, 0.001, 6), 0.9);
+  add(out, burst(r, 3.8, 'lowpass', slide(between(r, 1500, 2100), 60, 2.4), 0.6, 0.004, 5), 1.3);
+  add(out, burst(r, 3, 'lowpass', between(r, 60, 80), 0.8, 0.015, 4), 4);
+  for (const at of [0.35, 0.8, 1.4]) add(out, burst(r, 2, 'lowpass', slide(between(r, 400, 700), 70, 1.5), 0.6, 0.15, 5), 0.6, at * between(r, 0.85, 1.15));
+  return scatter(out, r, 24, 0.5, 3, () => burst(r, between(r, 0.02, 0.06), 'bandpass', between(r, 500, 1900), 2.5, 0.001));
+}
+
+// The long pole: four boosters, and a shove you feel in the seat.
+function longLaunch(r) {
+  const out = buffer(3.4);
+  add(out, burst(r, 0.3, 'lowpass', 240, 0.8, 0.004), 2.4);
+  add(out, burst(r, 3.2, 'bandpass', slide(between(r, 200, 300), between(r, 1300, 1700), 2.6), 1, 0.3, 3), 1);
+  add(out, burst(r, 3.2, 'lowpass', 300, 0.8, 0.08, 3), 1.6);
+  return out;
+}
+
+// One breath of a steam engine in a hurry.
+function chuff(r) {
+  const out = buffer(0.34);
+  add(out, burst(r, 0.28, 'bandpass', between(r, 420, 640), 0.9, 0.012, 5), 1.2);
+  add(out, burst(r, 0.2, 'lowpass', 150, 0.8, 0.006), 1.2);
+  return out;
+}
+
+// Three pipes that were never quite in tune.
+function whistle(r) {
+  const out = buffer(1.7);
+  for (const [f, gain] of [[523, 1], [659, 0.8], [788, 0.7]]) {
+    add(out, hold(tone('triangle', 0.45, (t) => f * (0.94 + 0.06 * Math.min(1, t / 0.08))), 0.03, 0.08), gain * 0.3);
+    add(out, hold(tone('triangle', 0.95, (t) => f * (0.94 + 0.06 * Math.min(1, t / 0.08))), 0.03, 0.2), gain * 0.3, 0.6);
+  }
+  add(out, burst(r, 1.5, 'bandpass', 2200, 1, 0.05, 2), 0.25);
+  return out;
+}
+
+// The counter on the bomb-bay wall.
+function geiger(r) {
+  const out = buffer(0.5);
+  return scatter(out, r, 11, 0, 0.45, () => burst(r, 0.012, 'bandpass', between(r, 1700, 2600), 3, 0.0005));
+}
+
+// Hot metal meeting cold wet air.
+const hiss = (r) => burst(r, 1.5, 'highpass', slide(2600, 1500, 1.5), 0.7, 0.12, 3);
+
+// A boot, and a bomb that does not care.
+function kick(r) {
+  const out = buffer(1);
+  add(out, burst(r, 0.09, 'lowpass', 420, 0.9, 0.001), 2.4);
+  const f = between(r, 150, 175);
+  for (const [mult, gain] of [[1, 0.5], [2.3, 0.3], [3.9, 0.18]]) add(out, fade(tone('sine', 0.85, f * mult), 0.002, 6), gain);
+  return out;
+}
+
+// Iron on iron, at speed.
+function clang(r) {
+  const out = buffer(1.5);
+  const f = between(r, 230, 290);
+  for (const [mult, gain, shape] of [[1, 0.7, 6], [2.13, 0.6, 7], [3.37, 0.4, 9], [5.1, 0.25, 11]]) add(out, fade(tone('triangle', 1.4, f * mult), 0.001, shape), gain);
+  add(out, burst(r, 0.06, 'bandpass', 1900, 1.2, 0.001), 1.4);
+  return out;
+}
+
+function honk(r) {
+  const out = buffer(0.9);
+  for (let i = 0; i < 3; i++) {
+    const f = between(r, 300, 400);
+    add(out, hold(filter(tone('saw', 0.17, (t) => f * (1 + Math.sin(Math.min(1, t / 0.17) * Math.PI) * 0.2)), 'bandpass', 950, 2.5), 0.02, 0.05), 1, i * between(r, 0.22, 0.28));
+  }
+  return out;
+}
+
+// Ah... ah... and the whole valley goes.
+function sneeze(r) {
+  const out = buffer(2);
+  for (const [at, f, s] of [[0, 190, 0.32], [0.45, 225, 0.38]]) {
+    add(out, fade(filter(tone('saw', s, slide(f, f * 1.35, s)), 'bandpass', 900, 2), 0.08, 3), 0.5, at);
+    add(out, burst(r, s, 'bandpass', 1500, 1, 0.1, 3), 0.25, at);
+  }
+  add(out, burst(r, 0.5, 'highpass', slide(3200, 1100, 0.3), 0.7, 0.004, 5), 1.3, 1.05);
+  add(out, fade(filter(tone('saw', 0.4, slide(330, 150, 0.4)), 'bandpass', 1000, 1.5), 0.005, 5), 0.9, 1.05);
+  add(out, burst(r, 0.3, 'lowpass', 260, 0.8, 0.003), 1.3, 1.05);
+  return out;
+}
+
 // name: { type, channel, variants, priority, make(random, variant) }
 // A higher priority is dropped later when too much is going on.
 const sound = (type, channel, priority, variants, make) => ({ type, channel, priority, variants, make });
@@ -365,6 +454,16 @@ export const SOUNDS = {
   cannon: sound('gun', 'weapons', 8, 4, cannon),
   lamp: sound('mechanism', 'weapons', 6, 2, lampClunk),
   spray: sound('mechanism', 'weapons', 5, 2, spray),
+  bigblast: sound('silo', 'explosions', 10, 4, bigBlast),
+  longlaunch: sound('launch', 'weapons', 9, 3, longLaunch),
+  chuff: sound('whoosh', 'engines', 2, 5, chuff),
+  whistle: sound('warning', 'weapons', 7, 2, whistle),
+  geiger: sound('warning', 'weapons', 8, 4, geiger),
+  hiss: sound('mechanism', 'engines', 5, 2, hiss),
+  kick: sound('impact', 'explosions', 9, 3, kick),
+  clang: sound('bell', 'weapons', 9, 3, clang),
+  honk: sound('foliage', 'weapons', 7, 4, honk),
+  sneeze: sound('pop', 'explosions', 10, 1, sneeze),
 };
 
 // The samples of one version of a sound, set to its type's loudness.

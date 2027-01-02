@@ -9,7 +9,7 @@ import { clamp, mix, rng, smooth } from '../world/noise.js';
 export const RIDE = {
   jam: 9,                 // seconds of looking at a bomb that will not leave
   fall: 25,               // and of riding it
-  end: 19,                // and of finding out what was in the missile
+  sneeze: 15.8, end: 21,  // and of finding out what was in the missile
   high: 1250, back: 2300, // where the ride begins, from the silo
   wide: 62, tall: 34,     // how far the mouse can lean you off the line
   notice: 3.6,            // seconds ahead that whatever is in the way can be seen
@@ -130,7 +130,7 @@ export function createFinale(silo, { terrain, seed = 1 }) {
       once('cork', 1.6, events);
       once('seeds', 6.2, events, { y: ground + 330 });
       once('truth', 9.2, events);
-      once('sneeze', 13.5, events);
+      once('sneeze', RIDE.sneeze, events);
       if (state.t >= RIDE.end) {
         state.done = true;
         events.push({ type: 'landed', score: state.score });

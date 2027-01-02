@@ -181,6 +181,9 @@ export const THEMES = {
   gramophone: theme(WALTZ, 0.215, { melody: ['fife', 0.8], octave: ['accordion', 0.45], bass: ['tuba', 0.6], pah: ['horn', 0.4] }, -21, { horn: true }),
   pomidorov: theme(RUSSIAN, 0.19, { melody: ['balalaika', 1], bass: ['tuba', 0.5], pah: ['balalaika', 0.4] }, -22),
   sight: theme(DREAM, 0.5, { melody: ['chime', 0.7], under: ['pad', 0.35] }, TARGETS.hush),
+  // Down on the last bomb, hat in hand; then what was in the missile.
+  ride: theme(MARCH, 0.15, { melody: ['brass', 1], octave: ['fife', 0.4], bass: ['tuba', 0.9], pah: ['horn', 0.5], snare: 0.5, drum: 0.6 }, -21),
+  seeds: theme(WALTZ, 0.26, { melody: ['chime', 0.9], under: ['pad', 0.5], bass: ['pad', 0.3] }, -23),
   // What the villages are playing.
   band: theme(RUSSIAN, 0.22, { melody: ['accordion', 0.9], bass: ['tuba', 0.9], pah: ['accordion', 0.35], drum: 0.5 }, -28),
 };

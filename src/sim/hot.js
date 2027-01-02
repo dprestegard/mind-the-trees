@@ -68,7 +68,7 @@ export function createHot(silos, { terrain, flight, heat, seed = 1, flak = 1 }) 
     state.ring = spot(ringOn, ringSide);
     // The next one not yet dealt with.
     const next = silos.findIndex((v, i) => !state.results[i] && along(v) > ringOn - rule.long);
-    state.index = next < 0 ? silos.length - 1 : next;
+    if (!state.result) state.index = next < 0 ? silos.length - 1 : next;
     state.target = silos[state.index];
   }
   look();
@@ -178,6 +178,7 @@ export function createHot(silos, { terrain, flight, heat, seed = 1, flak = 1 }) 
     if (!state.result && !state.bombs.length && u > along(last) + 60) {
       state.results = state.results.map((v) => v || 'passed');
       state.result = state.hit.some(Boolean) ? 'hit' : 'passed';
+      if (state.result === 'hit') state.index = state.hit.lastIndexOf(true);
       state.after = AFTER * 0.6;
       if (state.result === 'passed') events.push({ type: 'passed', silo: state.index });
     }

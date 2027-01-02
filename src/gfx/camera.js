@@ -12,7 +12,8 @@ export function createCamera() {
   let lift = 0;
   let down = null;       // how far down the bombing seat is looking
 
-  return function camera(dt, state, terrain, { aspect, distance = 1, lookBack = false, bombing = false, focus = null, time = 0 }) {
+  return function camera(dt, state, terrain, { aspect, distance = 1, lookBack = false, bombing = false, focus = null, time = 0, room = 1 }) {
+    // room: how much further back a wider aeroplane needs you to sit.
     const k = (rate) => 1 - Math.exp(-dt * rate);
     if (yaw === null) yaw = state.yaw;
     yaw += (state.yaw - yaw) * k(3.6);
@@ -33,7 +34,7 @@ export function createCamera() {
       // Looking down past the tail, so that neither wing nor nose is in the way,
       // however hard it is climbing.
       const f = basis(yaw, 0, 0).f;
-      pos = [plane[0] - f[0] * 50, plane[1] + 28, plane[2] - f[2] * 50];
+      pos = [plane[0] - f[0] * 50 * room, plane[1] + 28 * room, plane[2] - f[2] * 50 * room];
       // Given something to watch, keep it just above the middle of the picture,
       // however high she climbs.
       const wanted = focus
@@ -43,8 +44,8 @@ export function createCamera() {
       const look = basis(yaw, down, 0).f;
       target = [pos[0] + look[0] * 100, pos[1] + look[1] * 100, pos[2] + look[2] * 100];
     } else {
-      const back = 47 * distance;
-      const up = (14 - 3 * low) * distance;
+      const back = 47 * distance * room;
+      const up = (14 - 3 * low) * distance * room;
       pos = [plane[0] - ahead[0] * back, plane[1] - ahead[1] * back + up, plane[2] - ahead[2] * back];
       target = [plane[0] + ahead[0] * 46, plane[1] + ahead[1] * 46 + 1, plane[2] + ahead[2] * 46];
     }

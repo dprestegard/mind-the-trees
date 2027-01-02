@@ -123,10 +123,10 @@ export const RAID5 = {
   ],
   silos: SILOS,
   yard: [
-    { model: 'dacha', x: 10, z: 21080, yaw: Math.PI, r: 13, h: 17, stove: true },
+    { model: 'dacha', x: 10, z: 21080, r: 13, h: 17, stove: true },
     { model: 'greenhouse', x: 62, z: 21030, yaw: 0.2, r: 8, h: 8 },
     { model: 'sauna', x: -66, z: 21120, yaw: -0.3, r: 5, h: 7, stove: true },
-    { model: 'statue', x: 8, z: 21000, yaw: Math.PI },
+    { model: 'statue', x: 8, z: 21000 },
     { model: 'beds', x: -52, z: 21040 }, { model: 'beds', x: -86, z: 21050, yaw: 0.1 }, { model: 'beds', x: 46, z: 21130, yaw: -0.1 },
     ...SILOS.flatMap((s) => wash(s.x, s.z)),
   ],

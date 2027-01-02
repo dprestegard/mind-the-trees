@@ -5,16 +5,36 @@ import { basis } from '../sim/basis.js';
 import { DOOR } from '../sim/attack.js';
 import { CONE } from '../sim/defences.js';
 import { FALL } from '../sim/sight.js';
+import { CHASE } from '../sim/chase.js';
+import { DECK } from './models/late.js';
+import { rideStage } from './ride.js';
 import { chain, placement, rotationX, rotationY, rotationZ, scaling, translation } from './math.js';
 
 const BEAM = 1400;         // metres of searchlight worth drawing
+
+// What each sort of missile site is made of. ring: metres from the radar to its
+// launchers. size: of the radar, the launchers and the missile.
+const SITES = {
+  s75: { radar: 'fanRadar', full: 'launcher', bare: 'rail', missile: 'missile', count: 3, ring: 34, size: [1.5, 1, 0.95] },
+  s125: { radar: 'lowRadar', full: 's125Launcher', bare: 's125Rail', missile: 's125', count: 2, ring: 26, size: [1.5, 1.3, 1.2] },
+  s200: { radar: 'longRadar', full: 's200Launcher', bare: 's200Rail', missile: 's200', count: 3, ring: 46, size: [1.7, 1.35, 1.3] },
+};
+
+// The rest of the train, and how far each is from the back of it.
+const REST = [['van', 10], ['coach', 85], ['coach', 163], ['tender', 236], ['engine', 260]];
+const ON_WAGON = 0.42;     // the size of a silo that has to go through tunnels
 
 export function createStage(world) {
   const { map, terrain } = world;
   const at = (x, z) => terrain.groundAt(x, z);
   const put = (x, y, z, yaw = 0, scale = 1) => chain(translation(x, y, z), rotationY(yaw), scaling(scale));
 
-  return function stage(raid, { camera, time, silos }) {
+  // Somewhere on the railway, facing along it.
+  const onRails = (z) => translation(terrain.railX(z), terrain.bedAt(z), z);
+  const along = (z) => chain(onRails(z), rotationY(Math.atan2(terrain.railX(z + 12) - terrain.railX(z - 12), 24)));
+
+  // wind: { x, z } metres a second, for whatever is hanging out.
+  return function stage(raid, { camera, time, silos, wind = null }) {
     const things = [];
     const beams = [];
     const add = (model, matrix) => things.push({ model, matrix });
@@ -37,16 +57,15 @@ export function createStage(world) {
       const site = d?.sams[i];
       const facing = f ? Math.atan2(f.x - s.x, f.z - s.z) : Math.PI;
       const tracking = site && site.down <= 0 && (site.sees || site.lock > 0);
-      const short = s.type === 's125';
-      add(short ? 'lowRadar' : 'fanRadar', put(s.x, at(s.x, s.z), s.z, tracking ? facing : Math.PI + Math.sin(time * 0.4 + i) * 0.9, 1.5));
+      const kit = SITES[s.type] || SITES.s75;
+      add(kit.radar, put(s.x, at(s.x, s.z), s.z, tracking ? facing : Math.PI + Math.sin(time * 0.4 + i) * 0.9, kit.size[0]));
       const fired = d?.missiles.some((m) => m.site === s.id);
-      const spread = short ? 26 : 34;
-      for (let k = 0; k < (short ? 2 : 3); k++) {
-        const a = (k / (short ? 2 : 3)) * Math.PI * 2 + 0.5;
-        const x = s.x + Math.sin(a) * spread;
-        const z = s.z + Math.cos(a) * spread;
+      for (let k = 0; k < kit.count; k++) {
+        const a = (k / kit.count) * Math.PI * 2 + 0.5;
+        const x = s.x + Math.sin(a) * kit.ring;
+        const z = s.z + Math.cos(a) * kit.ring;
         const empty = fired && k === 0;
-        add(short ? (empty ? 's125Rail' : 's125Launcher') : empty ? 'rail' : 'launcher', put(x, at(x, z), z, tracking ? facing : a, short ? 1.3 : 1));
+        add(empty ? kit.bare : kit.full, put(x, at(x, z), z, tracking ? facing : a, kit.size[1]));
       }
     }
 
@@ -80,7 +99,8 @@ export function createStage(world) {
     for (const m of d?.missiles || []) {
       const yaw = Math.atan2(m.dir[0], m.dir[2]);
       const pitch = Math.asin(Math.max(-1, Math.min(1, m.dir[1])));
-      add(m.type === 's125' ? 's125' : 'missile', chain(translation(m.x, m.y, m.z), rotationY(yaw), rotationX(-pitch), rotationZ(time * 3), scaling(m.type === 's125' ? 1.2 : 0.95)));
+      const kit = SITES[m.type] || SITES.s75;
+      add(kit.missile, chain(translation(m.x, m.y, m.z), rotationY(yaw), rotationX(-pitch), rotationZ(time * 3), scaling(kit.size[2])));
     }
 
     // The one behind you.
@@ -121,8 +141,29 @@ export function createStage(world) {
       add('balloon', chain(translation(b.x, b.y, b.z), rotationY(b.yaw), rotationZ(Math.sin(time * 2) * 0.25), rotationX(Math.sin(time * 1.3) * 0.12)));
     }
 
+    // The wash, blowing about.
+    for (const y of map.yard || []) {
+      if (y.model !== 'washline' || !near(y.x, y.z, 1800)) continue;
+      const blow = (wind ? wind.x : 2.5) / 9;
+      const out = Math.max(-1.25, Math.min(1.25, blow * 1.15)) + Math.sin(time * 5 + y.x) * (0.05 + Math.abs(blow) * 0.12);
+      add('cloth', chain(translation(y.x, at(y.x, y.z) + 14.7, y.z), rotationZ(out)));
+    }
+
+    if (map.attack === 'chase') {
+      rolling(raid?.state.sight, { add, near, time, silos });
+      return { things, beams };
+    }
+    const finale = raid?.finale;
+    if (finale) rideStage(finale, { time, add, put });
+
     // The silos, their lids, and what became of them.
     for (const [i, silo] of map.silos.entries()) {
+      // The very last one is told by ride.js.
+      if (finale && i === map.silos.length - 1) {
+        add('silo', put(silo.x, at(silo.x, silo.z), silo.z));
+        for (const side of [1, -1]) add('lid', chain(translation(silo.x + side * 9, at(silo.x, silo.z), silo.z), rotationY(side > 0 ? 0 : Math.PI)));
+        continue;
+      }
       if (!near(silo.x, silo.z, 3000)) continue;
       const y = at(silo.x, silo.z);
       const state = silos?.[i];
@@ -168,8 +209,43 @@ export function createStage(world) {
     }
     // Bombs let go on a run that is being flown.
     for (const b of raid?.state.sight?.bombs || []) {
-      add('bomb', chain(translation(b.x, b.y, b.z), rotationY(b.yaw), rotationX(b.tilt), scaling(2.4)));
+      if (b.chute === undefined) {
+        add('bomb', chain(translation(b.x, b.y, b.z), rotationY(b.yaw), rotationX(b.tilt), scaling(2.4)));
+        continue;
+      }
+      // The big one: nose first, then swinging under its parachute.
+      const swing = Math.sin(time * 1.9) * 0.2 * b.chute;
+      const hung = chain(translation(b.x, b.y, b.z), rotationZ(swing));
+      add('bigBomb', chain(hung, rotationY(b.yaw), rotationX((Math.PI / 2) * b.chute), scaling(2.6)));
+      if (b.chute > 0) add('bombChute', chain(hung, scaling(0.25 + b.chute * 1.15, 0.6 + b.chute * 0.8, 0.25 + b.chute * 1.15)));
     }
     return { things, beams };
   };
+
+  // The train, standing at the start of its run until you arrive.
+  function rolling(chase, { add, near, time, silos }) {
+    const back = chase?.train ? chase.train.z : map.rail.start + CHASE.behind;
+    for (const [model, on] of REST) if (near(terrain.railX(back + on), back + on, 2600)) add(model, along(back + on));
+    for (const i of map.silos.keys()) {
+      const z = back + CHASE.tail + i * CHASE.gap;
+      if (!near(terrain.railX(z), z, 2600)) continue;
+      const wagon = along(z);
+      add('siloWagon', wagon);
+      const deck = chain(wagon, translation(0, DECK, 0), scaling(ON_WAGON));
+      add('silo', deck);
+      const state = silos?.[i];
+      const open = state?.gone ? 1 : chase?.wagons?.[i]?.lid ?? 0;
+      for (const side of [1, -1]) add('lid', chain(deck, translation(side * open * 9, 0, 0), rotationY(side > 0 ? 0 : Math.PI)));
+      if (state?.gone) {
+        const t = state.gone;
+        const lift = Math.min(1, t / 0.55);
+        const tip = Math.max(0, Math.min(1, (t - 1.7) / 0.8));
+        const wobble = t > 0.55 && t < 1.7 ? Math.sin(t * 17) * 0.16 : 0;
+        // It comes down across its own wagon and goes along for the ride.
+        add('rocket', chain(deck, translation(0, 4 + 44 * Math.sin((lift * Math.PI) / 2) * (1 - tip * tip * 0.9), tip * 10), rotationX(-tip * 1.57), rotationZ(wobble), scaling(0.95)));
+        for (let k = 0; k < 4; k++) add('underwear', chain(wagon, translation(k % 2 ? 4.6 : -4.6, DECK + Math.abs(Math.sin(t * 11 + k)) * 0.9, k < 2 ? 15 : -15), rotationY(time * 2 + k), scaling(1.5)));
+      } else if (open > 0.4) add('rocket', chain(deck, translation(0, -9, 0), scaling(0.92)));
+    }
+    for (const b of chase?.bombs || []) add('bomb', chain(translation(b.x, b.y, b.z), rotationY(b.yaw), rotationX(b.tilt), scaling(2)));
+  }
 }
