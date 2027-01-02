@@ -4,7 +4,7 @@ A farce about a US bomber wing sent, for no sane reason, to flatten General Pomi
 
 Plan the raid on a war-room map, then fly the lead bomber through it at treetop height.
 
-Status: **ready to build**, starting with milestone 1. Written 2026-12-29. All numbers are starting values for tuning.
+Status: **milestones 1 to 3 built**, the third waiting for the owner's verdict. Written 2026-12-29; bonus level added 2027-01-01. All numbers are starting values for tuning.
 
 Earlier games to read first (copy from them, never edit them):
 - *Get Off My Dacha*: `F:\get-off-my-lawn`. The game is `play/index.html`; its `CLAUDE.md` has a code map and the owner's feedback.
@@ -119,11 +119,14 @@ Finishing the campaign, with any ending, unlocks it on the title screen. You fly
 
 **The city** is invented: onion domes, wedding-cake towers, tower blocks, a river with bridges, and a very large statue of a tomato. Low now means down the boulevards and under the bridges, with buildings where the trees used to be. *(proposed)* Fly too far out and you see the edge of the table and the studio beyond it, and the missile turns itself back.
 
-**The missile is the star, and it must look diabolical.** It gets the most modelling effort of anything in the game: extra detailed, and menacing from every angle. Everything else here is a joke; the missile itself is played completely straight. The details below are *(proposed)*:
-- *Shape*: a long, dark, windowless spike, as big as a locomotive, with a gaping intake slung under its chin and small, knife-edged fins. No cockpit and no face: nobody is in there.
-- *Detail*: about 12,000 triangles, twice a lead bomber, and its own 256 textures: riveted plates, scorched and heat-blued metal, warning stencils, streaks of soot, a row of numbered warhead hatches along its back.
+**The missile is the star, and it must look diabolical.** It gets the most modelling effort of anything in the game: extra detailed, and menacing from every angle. Everything else here is a joke; the missile itself is played completely straight. The shape follows the owner's five reference pictures (2027-01-01); they are other people's work, so they stay out of this repository. Other details are *(proposed)*:
+- *Shape*: a very long needle, as big as a locomotive, thickening slowly towards the tail. Small, sharp control fins near the nose, large swept fins at the tail. No cockpit and no face: nobody is in there.
+- *The intake* is the signature: a fat engine pod slung under the rear belly, with a sharp metal spike in the middle of its round, red-lipped mouth. The pod blends into the body and ends in one wide exhaust with a scorched red rim.
+- *Skin*: a blue-black nose cone covering the front third, meeting bare polished metal at a hard line. The metal shows its ring-shaped panels and catches the light of sky and fire. Plain USAF lettering and a star, as if this were all perfectly normal.
+- *Detail*: about 12,000 triangles, twice a lead bomber, and its own 256 textures: riveted plates, heat-blued metal round the exhaust, warning stencils, streaks of soot, a row of numbered warhead hatches along its back.
+- *Launch*: the level opens on it climbing out of a wall of orange smoke at night, lit from below, with flared rocket boosters clustered round its tail. They burn out and tumble away one by one, then the reactor lights.
 - *Alive*: fins that twitch, hatches that snap open and eject, a reactor glowing through the seams and exhaust that brightens with heat, air shimmering behind it, and roofs and windows giving way as it passes.
-- *From behind* is how you see it nearly all the time, so the tail, back and exhaust get the most care. The opening shots and the final dive show off the nose.
+- *From behind* is how you see it nearly all the time, so the tail, back and exhaust get the most care. The launch and the final dive show off the nose and the intake.
 - *Sound to match*: a continuous tearing roar with something wrong underneath it.
 
 **Flying** is free, unlike the raids: always forward, but every turn is yours. There is no route, wing, gadget or war room.
