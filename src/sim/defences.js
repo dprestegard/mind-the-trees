@@ -1,5 +1,6 @@
 // What Pomidorov has pointed at the sky: border radar, S-75 "telegraph poles"
-// and their short cousins the S-125, flak, and at night searchlights and MiGs.
+// with their short cousins the S-125 and their enormous one the S-200, flak,
+// and at night searchlights and MiGs.
 // Rules only. Every shot is announced at least WARNING seconds before it can
 // hurt, and nothing here may break that.
 
@@ -43,6 +44,9 @@ export const SAM = {
   s75: { unseen: UNSEEN_BELOW, min: 800, lock: [3.6, 2.6], reload: [11, 9], start: 90, boost: 140, top: 420, turn: 200, kill: 34, near: 90 },
   // Short, quick, and it can see into the hedges.
   s125: { unseen: 9, min: 650, lock: [3.2, 2.4], reload: [12, 10], start: 65, boost: 85, top: 340, turn: 260, kill: 34, near: 80 },
+  // Reaches the next county and cannot see its own feet: no use against anything
+  // low, or anything near. life: seconds it flies; salvo: it is one at a time.
+  s200: { unseen: 52, min: 2300, lock: [4.6, 3.6], reload: [17, 14], start: 110, boost: 105, top: 760, turn: 190, kill: 44, near: 140, life: 24, salvo: 1 },
 };
 
 export const CONE = 0.075;         // half the angle of a searchlight beam, radians
@@ -170,14 +174,14 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     const m = {
       id: nextId++, site: site.id, type: site.type, x: site.x, y: site.y, z: site.z,
       dir: dir.map((v) => v / l), speed: kind.start, age: 0, lost: null, blind: 0,
-      target, best: Infinity, wobble: R() * 6.28, done: false,
+      target, best: Infinity, wobble: R() * 6.28, done: false, lostAt: 4,
     };
     state.missiles.push(m);
     state.launched++;
     site.reload = kind.reload[state.alert ? 1 : 0] / fierce;
     site.lock = 0;
     if (!second) {
-      site.more = (map.salvo ?? CREW.salvo) - 1;
+      site.more = (kind.salvo ?? map.salvo ?? CREW.salvo) - 1;
       site.next = CREW.gap;
     }
     events.push({ type: 'launch', second, missile: m, site: site.id, kind: site.type, x: site.x, y: site.y, z: site.z });
@@ -208,6 +212,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       const visible = height(f) >= floorOf(site, f) && lineOfSight(terrain, [site.x, site.y, site.z], [f.x, f.y, f.z]) && site.down <= 0;
       m.blind = visible ? Math.max(0, m.blind - dt * 2) : m.blind + dt;
       if (m.blind > CREW.blind) {
+        m.lostAt = m.age;
         m.lost = site.down > 0 ? 'off' : height(f) < floorOf(site, f) ? 'low' : 'hill';
         events.push({ type: 'lost', missile: m, why: m.lost });
       }
@@ -268,7 +273,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     if (m.y < ground + 1) {
       m.done = true;
       events.push({ type: 'groundburst', x: m.x, y: ground + 2, z: m.z });
-    } else if (m.age > 14 || (m.lost && m.age > 8) || (m.best < Infinity && m.age > 11)) {
+    } else if (m.age > (kind.life ?? 14) || (m.lost && m.age > (kind.life ? m.lostAt + 4 : 8)) || (m.best < Infinity && m.age > (kind.life ?? 11))) {
       m.done = true;
       events.push({ type: 'airburst', x: m.x, y: m.y, z: m.z, missile: m });
     }

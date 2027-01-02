@@ -6,11 +6,11 @@
 // The rough one should have to fly some raids again, and still reach an ending.
 
 import { CREWS } from '../src/sim/autopilot.js';
-import { newCampaign, settle, usualWing } from '../src/sim/campaign.js';
+import { ending, newCampaign, RAID_COUNT, settle, usualWing } from '../src/sim/campaign.js';
 import { RAIDS } from '../src/world/raids.js';
 import { fly } from './raid.mjs';
 
-const PATIENCE = 14;       // sorties before a war counts as never ending
+const PATIENCE = 24;       // sorties before a war counts as never ending
 
 export function war(crewName, seed = 1) {
   let campaign = newCampaign();
@@ -36,7 +36,7 @@ function tell({ campaign, sorties, left }) {
     console.log(`  raid ${raid} ${route.padEnd(13)} ${run.phase === 'done' ? 'home' : 'down'} | silos ${run.silos} | engines ${run.engines} | `
       + `lost ${report.lost.join(', ') || 'nobody'}${report.replacement ? ` | new ${report.replacement}` : ''}`);
   }
-  console.log(`  ${campaign.done ? 'finished' : 'gave up'} after ${campaign.sorties} sorties, ${left} wing aircraft left`);
+  console.log(`  ${campaign.done ? `finished (${ending(campaign).key}, ${campaign.silos} silos)` : 'gave up'} after ${campaign.sorties} sorties, ${left} wing aircraft left`);
 }
 
 function checks() {

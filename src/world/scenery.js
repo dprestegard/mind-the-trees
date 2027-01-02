@@ -20,7 +20,7 @@ export function makeScenery(map, terrain) {
   const cows = [];
   const flocks = [];
   const villages = map.villages.map((v) => ({ ...v }));
-  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos];
+  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos, ...(map.yard || [])];
   const EDGE = map.east - 500;       // past here it is only mountain
   const END = map.finish + 1500;
 
@@ -29,7 +29,7 @@ export function makeScenery(map, terrain) {
   const onSite = (x, z, pad) => sites.some((s) => Math.abs(z - s.z) < pad && Math.hypot(x - s.x, z - s.z) < pad);
   const clear = (x, z, pad) => Math.abs(x - terrain.riverX(z)) > RIVER_HALF + pad
     && Math.abs(x - terrain.roadX(z)) > ROAD_HALF + pad
-    && !inLake(x, z, pad + 4) && !onSite(x, z, 55 + pad);
+    && !terrain.onRailway(x, z, 30 + pad) && !inLake(x, z, pad + 4) && !onSite(x, z, 55 + pad);
 
   const addTree = (x, z, h, type, r) => {
     const radius = r ?? h * [0.27, 0.3, 0.17, 0.8][type];
@@ -153,10 +153,32 @@ export function makeScenery(map, terrain) {
     herd((R() - 0.5) * 3600, z + R() * 300, 5);
   }
 
+  // Whatever the map says stands in somebody's garden.
+  for (const y of map.yard || []) {
+    const prop = addProp(y.model, y.x, y.z, y.yaw || 0, y.scale || 1);
+    if (y.r) addSolid('house', y.x, y.z, y.r, y.h || 8, false, prop);
+  }
+  // Track, as far as the hills it goes into.
+  if (map.rail) {
+    const long = 24;
+    for (let z = map.rail.start - 800; z < map.rail.end + 800; z += long) {
+      if (terrain.inTunnel(z - 14) && terrain.inTunnel(z + 14)) continue;
+      const yaw = Math.atan2(terrain.railX(z + 12) - terrain.railX(z - 12), 24);
+      Object.assign(addProp('track', terrain.railX(z), z, yaw), { y: terrain.bedAt(z) });
+    }
+    for (const t of map.rail.tunnels) {
+      for (const end of [-1, 1]) {
+        const z = t.z + (end * t.length) / 2;
+        const yaw = Math.atan2(terrain.railX(z + 12) - terrain.railX(z - 12), 24) + (end > 0 ? 0 : Math.PI);
+        Object.assign(addProp('portal', terrain.railX(z), z, yaw), { y: terrain.bedAt(z) });
+      }
+    }
+  }
+
   // Telegraph poles along the road.
   for (let z = -200; z < END; z += 55) {
     const x = terrain.roadX(z) + 9;
-    if (inLake(x, z, 4) || onSite(x, z, 60)) continue;
+    if (inLake(x, z, 4) || onSite(x, z, 60) || terrain.onRailway(x, z, 20)) continue;
     addSolid('pole', x, z, 0.4, 11, false, addProp('pole', x, z, 0, 1));
   }
 

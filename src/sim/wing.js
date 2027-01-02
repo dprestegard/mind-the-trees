@@ -35,13 +35,13 @@ export const GADGETS = {
 
 // Which of what is coming each role does anything about.
 const MINDS = {
-  jammer: ['s75', 's125'], decoy: ['s75', 's125'], duster: ['flak', 's75', 's125'],
-  hunter: ['flak', 's75', 's125', 'light'],
+  jammer: ['s75', 's125', 's200'], decoy: ['s75', 's125', 's200'], duster: ['flak', 's75', 's125', 's200'],
+  hunter: ['flak', 's75', 's125', 's200', 'light'],
 };
 // An early order waits for its moment. Not the fighters: nothing calls a MiG
 // ahead of time, so there is no moment to plan for.
 const HOLDS = ['jammer', 'hunter', 'decoy', 'duster'];
-const CALLED = { flak: 'guns', s75: 'pole', s125: 'pole', light: 'lamp' };
+const CALLED = { flak: 'guns', s75: 'pole', s125: 'pole', s200: 'pole', light: 'lamp' };
 export const HUNT_REACH = 4200;
 const LATE = 1;         // seconds from you at which a missile can no longer be tempted
 export const TINSEL = { plain: 0.25, hard: 0.5 };  // how often a bundle fools a missile, and in a hard turn

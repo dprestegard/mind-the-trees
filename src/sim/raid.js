@@ -1,15 +1,20 @@
 // One raid from the border to home again: flying in, the bombsight, flying out.
 // Rules only; step() says what happened.
 
-import { createDefences } from './defences.js';
+import { createChase } from './chase.js';
+import { createDefences, inCloud } from './defences.js';
 import { basis } from './basis.js';
 import { AIRCRAFT } from './aircraft.js';
+import { createFinale } from './finale.js';
 import { createFlight } from './flight.js';
+import { createHeat } from './heat.js';
+import { createHot } from './hot.js';
 import { createOutlook } from './outlook.js';
 import { createSight } from './sight.js';
 import { createAttack } from './attack.js';
 import { createWing } from './wing.js';
 
+const LAKE_COOLS = 160;       // metres over a lake that it still cools you
 const EMPTY = { x: 0, y: 0, throttle: 0 };
 
 // plan: { route: [[x,z]×4], wing: [role×3], gadget }
@@ -23,16 +28,32 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
   const outlook = createOutlook(terrain, defences);
 
   const state = {
-    phase: 'in',          // in, sight, out, done, down
+    phase: 'in',          // in, sight, out (or, once, finale), done, down
     time: 0,
     flight: flight.state,
     defences: defences.state,
     wing: wing.state,
     sight: null,
+    finale: null,
+    heat: null,           // of the atomic bomber: see heat.js
     results: [],
     captured: 0,
   };
   let sight = null;
+  let finale = null;
+  // The last bomb of the war is stuck fast, so only the others can cook off.
+  const heat = craft.atomic ? createHeat({ bombs: map.silos.length - 1 }) : null;
+  if (heat) state.heat = heat.state;
+
+  const cooling = (s) => (inCloud(map, s) ? 'cloud'
+    : s.agl < LAKE_COOLS && map.lakes.some((l) => Math.hypot(s.x - l.x, s.z - l.z) < l.r) ? 'lake' : null);
+
+  function attack(flak) {
+    const how = { terrain, flight, seed, flak, heat };
+    if (map.attack === 'chase') return createChase(map.rail, map.silos, how);
+    if (map.attack === 'hot') return createHot(map.silos.slice(0, -1), how);
+    return map.attack ? createAttack(map.attack, map.silos, how) : createSight(map.silos, { seed, flak });
+  }
 
   function context() {
     const s = flight.state;
@@ -62,9 +83,29 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
     }
     state.time += dt;
 
+    if (state.phase === 'finale') {
+      events.push(...finale.step(dt, input));
+      if (finale.state.done) {
+        state.results.push('hit');
+        state.phase = 'done';
+        flight.state.phase = 'done';
+        events.push({ type: 'finish', rode: true });
+      }
+      return events;
+    }
+
     if (state.phase === 'sight') {
       events.push(...sight.step(dt, input));
-      if (sight.state.done) {
+      if (sight.state.done && map.finale) {
+        // Nobody flies home from this one in the usual way.
+        state.results = sight.state.results.slice();
+        state.phase = 'finale';
+        state.sight = null;
+        defences.clear();
+        finale = createFinale(map.silos[map.silos.length - 1], { terrain, seed });
+        state.finale = finale.state;
+        events.push({ type: 'finale' });
+      } else if (sight.state.done) {
         state.results = sight.state.results.slice();
         state.phase = 'out';
         state.sight = null;
@@ -78,6 +119,7 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
     }
 
     events.push(...flight.step(dt, input));
+    if (heat && flight.state.phase === 'fly') events.push(...heat.step(dt, { load: flight.state.pace, cooling: cooling(flight.state) }));
     if (flight.state.phase === 'fly' && defended) {
       const ctx = context();
       events.push(...outlook.calls(dt, flight.state));
@@ -101,7 +143,7 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
       const guns = defences.state.flak.filter((g) => g.down <= 0 && Math.abs(g.z - map.silos[1].z) < 1200).length;
       const flak = 0.35 + guns * 0.45;
       // The first raid teaches the sight; each later one does it another way.
-      sight = map.attack ? createAttack(map.attack, map.silos, { terrain, flight, seed, flak }) : createSight(map.silos, { seed, flak });
+      sight = attack(flak);
       state.sight = sight.state;
       events.push({ type: 'sight', style: state.sight.style });
     }
@@ -110,6 +152,10 @@ export function createRaid(world, plan, { seed = 1, tuning = {}, defended = true
 
   return {
     state, step, flight, defences, wing, outlook, plan, craft,
+    heat,
+    get finale() {
+      return finale;
+    },
     get sight() {
       return sight;
     },
