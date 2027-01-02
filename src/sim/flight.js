@@ -56,6 +56,8 @@ export function createFlight(world, craft, tuning = {}) {
   };
   s.y = terrain.groundAt(s.x, s.z) + craft.clearance + START_AGL;
 
+  // How far from the middle of her anything could be and still be hit.
+  const reach = Math.max(36, craft.span * 1.12 + 12);
   const touched = new Map();   // tree -> worst thing already done to it
   let waggles = [];
   let waggleDir = 0;
@@ -147,7 +149,7 @@ export function createFlight(world, craft, tuning = {}) {
       };
     };
 
-    world.treesAround(s.x, s.z, 36, (tree) => {
+    world.treesAround(s.x, s.z, reach, (tree) => {
       if (tree.gone) return;
       const top = tree.y + tree.h;
       if (s.y - top > 14) return;
@@ -205,7 +207,7 @@ export function createFlight(world, craft, tuning = {}) {
       });
     });
 
-    world.solidsAround(s.x, s.z, 36, (solid) => {
+    world.solidsAround(s.x, s.z, reach, (solid) => {
       const top = solid.y + solid.h;
       if (s.y - top > 12 || solid.gone || touched.has(solid)) return;
       for (const part of parts) {

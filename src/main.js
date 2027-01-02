@@ -7,15 +7,19 @@ import { createVoices } from './audio/voices.js';
 import { createCamera } from './gfx/camera.js';
 import { createEffects } from './gfx/effects.js';
 import { createRenderer } from './gfx/renderer.js';
+import { bomberAt, floating } from './gfx/ride.js';
 import { createStage } from './gfx/stage.js';
 import { createPilot, createRaidPilot, CREWS, PILOTS } from './sim/autopilot.js';
 import { basis } from './sim/basis.js';
-import { fitWing, loadCampaign, newCampaign, RAID_COUNT, settle, usualWing } from './sim/campaign.js';
+import { ending, fitWing, loadCampaign, newCampaign, RAID_COUNT, settle, SILOS, usualWing } from './sim/campaign.js';
 import { arrival } from './sim/defences.js';
 import { createRaid } from './sim/raid.js';
-import { createAttackView, rowCamera } from './ui/attack.js';
+import { AFTER } from './sim/sight.js';
+import { createAttackView, driftCamera, drifting, rowCamera, wagonCamera } from './ui/attack.js';
 import { createBriefing } from './ui/briefing.js';
 import { createDebrief } from './ui/debrief.js';
+import { createEnding } from './ui/ending.js';
+import { createFinaleView, finaleCamera, saddle } from './ui/finale.js';
 import { createHud } from './ui/hud.js';
 import { createPanel, loadSettings, saveSettings } from './ui/panel.js';
 import { createRadio } from './ui/radio.js';
@@ -74,9 +78,10 @@ const radio = createRadio($('radio'), speak);
 const hud = createHud($('hud'));
 const sightView = createSightView($('sight'));
 const attackView = createAttackView($('sight'));
+const finaleView = createFinaleView($('sight'));
 const debrief = createDebrief($('over'));
 
-let mode = 'title';   // title, briefing, warroom, flying, sight, paused, over
+let mode = 'title';   // title, briefing, warroom, flying, sight, paused, over, ending
 let back = 'flying';  // where a pause returns to
 let raid;
 let effects;
@@ -99,6 +104,12 @@ let applied = input;       // the stick actually flying, for the control surface
 let lookHeld = false;
 // Bombing from behind the bomber, not down a sight: by flying it, or by aiming.
 const flownRun = () => !!raid?.state.sight && raid.state.sight.style !== 'sight';
+const riding = () => !!raid?.finale;
+// Steered like the aeroplane, whether or not it still is one.
+const handsOn = () => flownRun() || riding();
+let geigerWait = 0;
+let chuffWait = 0;
+let popped = 0;        // seconds since a silo last went off, for the bomb camera
 
 const clearPressed = () => {
   Object.assign(pressed, { release: false, chaff: false, gadget: false, order: null });
@@ -130,6 +141,7 @@ function fresh(chosen, { show = false } = {}) {
   overIn = null;
   radio.reset();
   sightView.reset();
+  finaleView.reset();
 }
 
 function attract() {
@@ -143,11 +155,12 @@ function screen(name) {
   $('warroom').hidden = name !== 'warroom';
   $('paused').hidden = name !== 'paused';
   $('over').hidden = name !== 'over';
+  $('ending').hidden = name !== 'ending';
   const looking = name === 'sight' || (name === 'paused' && back === 'sight');
   $('sight').hidden = !looking;
   // A run you fly keeps the stick on show, and nothing else from the cockpit. On
   // an aimed one the ring is all you need.
-  const run = looking && flownRun() && !raid.state.sight.aimed;
+  const run = looking && (riding() ? raid.finale.state.stage === 'ride' : flownRun() && !raid.state.sight.aimed);
   $('hud').hidden = !(run || name === 'flying' || (name === 'paused' && back === 'flying'));
   document.body.classList.toggle('running', run);
   $('altimeter').hidden = name !== 'flying';   // the cards sit in its corner
@@ -239,13 +252,16 @@ const BLURBS = {
   2: 'Pomidorov has three missile silos and a great many opinions. Plan the raid, then fly the lead B-50 there and back, low.',
   3: 'A new aeroplane, and a new short sort of telegraph pole. Take the B-47 in under the storm.',
   4: 'By night, past searchlights and MiGs, with banks of mist to lose them in. Bring the whole wing.',
+  5: 'Follow Pomidorov home. The B-52 is wider than the gaps between the trees, and a new long pole sees over them. One enormous bomb for each silo.',
+  6: 'Everybody flies, and everybody shoots. The silos have been put on a train, and the train has been told to leave.',
+  7: 'The X-6 runs on an atom and gets hot when it hurries, and the bombs do not care for that. Three silos, one pass. The last raid of the war.',
 };
 
 function titleCard() {
   const number = dueRaid();
   const { name } = RAIDS[number - 1];
   $('title-raid').innerHTML = campaign.done
-    ? 'That is as far as the war has got. The General is thinking of more.'
+    ? `The war is over: ${campaign.silos} of ${SILOS} silos. Nobody was hurt.`
     : `${practice ? 'Practice. ' : ''}Raid ${number} of ${RAID_COUNT}, <em>${name}</em>. ${BLURBS[number]}`;
   $('start').textContent = campaign.done ? 'Fight it all again'
     : practice ? 'Start the raid' : campaign.sorties ? `Carry on: raid ${number}` : 'Start the war';
@@ -327,6 +343,7 @@ function react(e, s, b) {
   if (e.tree) renderer.syncTrees([e.tree]);
   if (mode === 'title') return;
   radio.hear(e, s);
+  if (raid.finale) finaleView.hear(e, raid.finale.state);
   const sfx = synth.play;
   switch (e.type) {
     case 'whip': sfx.whip(e.side); break;
@@ -340,7 +357,7 @@ function react(e, s, b) {
     case 'hay': sfx.hay(); break;
     case 'bail': sfx.bail(); break;
     case 'lock': sfx.lock(0); break;
-    case 'launch': sfx.launch(...where(e, s)); break;
+    case 'launch': sfx[e.kind === 's200' ? 'longlaunch' : 'launch'](...where(e, s)); break;
     case 'airburst': sfx.airburst(...where(e, s)); break;
     case 'groundburst': sfx.groundburst(...where(e, s)); break;
     case 'flakfire': sfx.flakfire(...where(e, s)); break;
@@ -376,8 +393,88 @@ function react(e, s, b) {
     case 'bomb-hit': {
       const silo = world.map.silos[e.silo];
       silos[e.silo].gone = 0.001;
-      effects.silo('hit', silo.x, world.terrain.groundAt(silo.x, silo.z), silo.z);
+      popped = 0;
+      // A silo on a wagon is wherever the train has got to.
+      const moving = raid.state.sight?.style === 'chase';
+      const big = raid.state.sight?.style === 'chute';
+      const at = moving ? [e.x, e.y + 5, e.z] : [silo.x, world.terrain.groundAt(silo.x, silo.z), silo.z];
+      effects.silo('hit', ...at);
+      if (big) {
+        effects.silo('big', ...at);
+        sfx.bigblast(0, 260);
+      }
       sfx.silo();
+      break;
+    }
+    case 'clang':
+      effects.silo('bong', e.x, e.y, e.z);
+      sfx.clang();
+      break;
+    case 'ownblast': sfx.bigblast(0, 260); break;
+    case 'clear': sfx.click(); break;
+    case 'tunnel': sfx.whistle(0, 200); break;
+
+    // The reactor.
+    case 'warm': sfx.warn(); break;
+    case 'hot':
+    case 'ideas': sfx.alarm(); break;
+    case 'cooling': sfx.hiss(); break;
+    case 'cookoff':
+      effects.handle({ ...e, x: s.x, y: s.y, z: s.z, type: 'cookoff' }, s, b);
+      sfx.release();
+      sfx.airburst(0, 90);
+      break;
+
+    // The last bomb.
+    case 'finale':
+      input.x = 0;
+      input.y = 0;
+      clearPressed();
+      screen('sight');
+      break;
+    case 'kick': {
+      const [x, y, z] = saddle(raid.finale.state);
+      effects.silo('bong', x, y - 4, z);
+      sfx.kick();
+      break;
+    }
+    case 'ride':
+      input.x = 0;
+      input.y = 0;
+      sfx.release();
+      screen('sight');
+      break;
+    case 'inway':
+      if (e.kind === 'flak') {
+        effects.barrage(e.x, e.y, e.z);
+        sfx.flakburst(0, 90);
+      } else if (e.kind === 'geese') sfx.honk(0);
+      break;
+    case 'bonk':
+      if (e.kind === 'geese') sfx.honk(e.side * 0.4);
+      else if (e.kind === 'flak') sfx.flakburst(e.side * 0.5, 50);
+      else if (e.kind === 'balloon') sfx.pop(e.side * 0.4, 60);
+      else sfx.brush(e.side, true);
+      break;
+    case 'dodged':
+      if (e.kind === 'geese') sfx.honk(e.side * 0.7);
+      else sfx.whip(e.side);
+      break;
+    case 'arrive':
+      sfx.crunch(0);
+      sfx.bong();
+      screen('sight');
+      break;
+    case 'cork':
+      silos[silos.length - 1].gone = 0.001;
+      sfx.silo();
+      sfx.longlaunch(0, 300);
+      break;
+    case 'seeds': sfx.bigblast(0, 300); break;
+    case 'sneeze': {
+      const you = floating(raid.finale.state, time);
+      effects.sneeze(you.x, you.y, you.z);
+      sfx.sneeze();
       break;
     }
     case 'pull':
@@ -392,6 +489,7 @@ function react(e, s, b) {
       sfx.groundburst(0, 110);
       break;
     case 'silo':
+      if (raid.state.sight?.wind) effects.wind = raid.state.sight.wind;
       // A fresh run starts level, whatever the hand was doing on the last one.
       if (flownRun()) {
         camera = createCamera();
@@ -416,7 +514,7 @@ function react(e, s, b) {
       sfx.groundburst(0, 90);
       break;
     }
-    case 'finish': overIn = 3.5; break;
+    case 'finish': overIn = e.rode ? 0.2 : 3.5; break;
     case 'down':
       sfx.crunch(0);
       overIn = 3;
@@ -435,6 +533,8 @@ function result() {
     time: st.time,
     launched: st.defences.launched,
     wingLost: st.wing.lost.slice(),
+    raid: world.map.number,
+    ...(raid.finale ? { ride: raid.finale.state.score } : {}),
   };
 }
 
@@ -459,18 +559,60 @@ function finish() {
     after = { again: againDoes, plan: otherDoes };
   };
   if (practice) buttons('Fly it again', () => takeOff(plan), 'Back to the war room', openWarRoom);
-  else if (campaign.done) {
-    buttons('Fight it all again', () => {
-      campaign = newCampaign();
-      keep();
-      startBriefing();
-    }, 'Back to the title', goTitle);
-  } else if (report.advanced) buttons(`On to raid ${campaign.raid}`, startBriefing, 'Stop for now', goTitle);
+  else if (campaign.done) buttons('What happened next', () => startEnding(), 'Back to the title', goTitle);
+   else if (report.advanced) buttons(`On to raid ${campaign.raid}`, startBriefing, 'Stop for now', goTitle);
   else buttons('Plan it again', openWarRoom, 'Stop for now', goTitle);
+}
+
+// ---- how it ends ----
+
+const endings = createEnding($('ending').querySelector('canvas'), {
+  speak,
+  caption(who, text, id) {
+    const el = $('radio');
+    el.querySelector('b').textContent = who || '';
+    el.querySelector('span').textContent = text;
+    el.dataset.who = id || 'bunting';
+    el.hidden = false;
+  },
+  click: () => synth.play.slide(),
+  done: () => goTitle(),
+});
+
+// The one your war has earned, or whichever is asked for.
+function startEnding(key = null) {
+  wake();
+  unlockMouse();
+  synth.hush();
+  music.band(0, 0);
+  radio.reset();
+  screen('ending');
+  const own = ending(campaign);
+  music.set({ parade: 'title', guests: 'gramophone', yellow: 'seeds', gardener: 'pomidorov' }[key || own.key]);
+  endings.start(key ? { key, ...LIKELY[key], ride: 0.8 } : { ...own, ride: campaign.ride });
+}
+
+// For debugging: round the four of them, one a press.
+const LIKELY = { parade: { silos: 20, home: 7 }, guests: { silos: 18, home: 3 }, yellow: { silos: 11, home: 8 }, gardener: { silos: 9, home: 2 } };
+const KEYS = Object.keys(LIKELY);
+let nextEnding = 0;
+const showEnding = () => startEnding(KEYS[nextEnding++ % KEYS.length]);
+
+// And straight to the last bomb, without the raid before it.
+function lastBomb() {
+  practice = RAID_COUNT;
+  campaign = newCampaign();
+  load(RAID_COUNT);
+  warroom.prepare(world, campaign);
+  takeOff();
+  raid.ride();
+  screen('sight');
+  music.set('ride');
 }
 
 function enterSight() {
   screen('sight');
+  if (raid.state.sight.wind) effects.wind = raid.state.sight.wind;
   input.x = 0;
   input.y = 0;
   clearPressed();
@@ -503,7 +645,8 @@ function score() {
   const st = raid.state;
   const s = st.flight;
   if (mode === 'over') return 'debrief';
-  if (st.phase === 'sight') return 'sight';
+  if (raid.finale) return raid.finale.state.stage === 'boom' && raid.finale.state.t > 6.2 ? 'seeds' : 'ride';
+  if (st.phase === 'sight') return ['chase', 'hot'].includes(st.sight.style) ? 'target' : 'sight';
   if (st.wing.jamming) return 'gramophone';
   if (!$('radio').hidden && $('radio').dataset.who === 'pomidorov') return 'pomidorov';
   if (s.engines.some((e) => !e)) return 'limp';
@@ -529,14 +672,15 @@ function villageBand(s) {
 }
 
 function step() {
-  if (mode === 'briefing' || mode === 'warroom') return;
+  if (mode === 'briefing' || mode === 'warroom' || mode === 'ending') return;
   const st = raid.state;
   const s = st.flight;
   let commands;
   if (pilot) commands = pilot(STEP, s);
   else {
     commands = {
-      x: input.x, y: input.y, throttle: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), ...pressed,
+      // Moving a ring about on the train is not flying: up is always further on.
+      x: input.x, y: raid.state.sight?.style === 'chase' && settings.invert ? -input.y : input.y, throttle: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), ...pressed,
       aimX: aim.x, aimZ: aim.z,
     };
     clearPressed();
@@ -546,8 +690,9 @@ function step() {
   const events = raid.step(STEP, commands);
   const b = basis(s.yaw, s.pitch, s.roll);
   for (const e of events) react(e, s, b);
-  const air = st.phase === 'sight' ? null : raid;
-  for (const heard of effects.update(STEP, s, b, air)) {
+  const air = st.phase === 'sight' || raid.finale ? null : raid;
+  const extra = { chase: st.sight?.train ? st.sight : null, ride: raid.finale, heat: raid.heat?.state };
+  for (const heard of effects.update(STEP, s, b, air, extra)) {
     if (mode === 'title') continue;
     if (heard.type === 'birds') {
       synth.play.birds(sideOf(heard.x));
@@ -559,12 +704,13 @@ function step() {
     }
   }
 
-  const sight = raid.sight?.state;
+  const sight = st.phase === 'sight' ? raid.sight.state : null;
+  popped += STEP;
   silos.forEach((silo, i) => {
     if (silo.gone) silo.gone += STEP;
     if (silo.bounce) silo.bounce += STEP;
     // All of a row stands open at once.
-    const here = st.phase === 'sight' && (sight.style === 'string' || sight.index === i);
+    const here = st.phase === 'sight' && (['string', 'hot'].includes(sight.style) || sight.index === i);
     silo.open = here ? raid.sight.lid() : 0;
     silo.bomb = here && sight.bomb && !sight.result ? sight.bomb : null;
   });
@@ -574,7 +720,9 @@ function step() {
     return;
   }
   cueWait -= STEP;
-  if (mode === 'sight' && sight && !sight.bomb && !sight.released && !sight.result) {
+  const several = sight && ['chase', 'hot'].includes(sight.style);
+  const taught = sight?.style === 'chute' && sight.index > 0;
+  if (mode === 'sight' && sight && !sight.bomb && !(sight.released && !several) && !sight.result && !taught) {
     const c = raid.sight.cue();
     const go = c.now && c.on;
     if (go && !saidGo && cueWait <= 0) {
@@ -586,13 +734,26 @@ function step() {
   if (st.phase === 'sight' && mode === 'flying') enterSight();
   if (st.phase === 'out' && mode === 'sight') leaveSight();
   radio.update(STEP);
-  if (st.phase !== 'sight') radio.watch(s, world.villages, st.defences.cloud);
+  if (st.phase !== 'sight' && !raid.finale) radio.watch(s, world.villages, st.defences.cloud);
   tones(STEP);
+  geigerWait -= STEP;
+  if (raid.heat && !raid.finale && raid.heat.state.heat > 0.68 && geigerWait <= 0) {
+    const sure = Math.min(1, (raid.heat.state.heat - 0.68) / 0.35);
+    synth.play.geiger(sure);
+    geigerWait = 0.95 - 0.5 * sure;
+  }
+  chuffWait -= STEP;
+  if (sight?.train && chuffWait <= 0) {
+    const z = sight.train.z + 260;
+    const at = where({ x: world.terrain.railX(z), y: world.terrain.bedAt(z), z }, s);
+    if (!world.terrain.inTunnel(z)) synth.play.chuff(...at, 0.85 + sight.train.v / 600);
+    chuffWait = 30 / Math.max(60, sight.train.v);
+  }
   music.set(score());
   villageBand(s);
   if (overIn !== null) {
     overIn -= STEP;
-    if (overIn <= 0 && mode === 'flying') finish();
+    if (overIn <= 0 && (mode === 'flying' || (raid.finale && mode === 'sight'))) finish();
   }
 }
 
@@ -615,39 +776,56 @@ function draw(dt) {
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
   const looking = st.phase === 'sight';
   const run = looking && flownRun();
-  const replay = looking && replaying(st.sight);
+  const ride = raid.finale;
+  const style = st.sight?.style;
+  // A camera beside the last to go, unless it went long before the run was over.
+  const replay = looking && replaying(st.sight) && !((style === 'chase' || style === 'hot') && popped - (AFTER - st.sight.after) > 1.6);
+  const drift = looking && drifting(st.sight);
   // Looking down the sight, or at a bomb camera: not out from behind the bomber.
-  const away = looking && (!run || replay);
+  const away = looking && (!run || replay || drift);
   let cam;
   if (fixedView) cam = viewFrom(fixedView, s, aspect);
+  else if (ride) cam = finaleCamera(ride, world.terrain, { aspect, time });
   else if (away) {
     const silo = world.map.silos[st.sight.index];
     const ground = world.terrain.groundAt(silo.x, silo.z);
-    if (!replay) cam = sightCamera(silo, ground, st.sight, aspect, time);
+    if (!run) cam = replay ? replayCamera(silo, ground, st.sight, aspect) : sightCamera(silo, ground, st.sight, aspect, time);
+    else if (drift) cam = driftCamera(silo, world.terrain, st.sight, aspect);
+    else if (style === 'chase') cam = wagonCamera(st.sight.wagons[st.sight.index], world.terrain, st.sight, aspect);
     else if (st.sight.style === 'string') cam = rowCamera(world.map.silos, ground, st.sight, aspect);
-    else cam = replayCamera(silo, ground, st.sight, aspect);
+    else cam = replayCamera(silo, ground, st.sight, aspect, style === 'chute' ? 1.9 : 1);
   } else {
     // On an aimed run the camera watches the silo (the middle one of a row).
     let focus = null;
-    if (run && st.sight.aimed) {
+    if (run && style === 'chase') {
+      const at = st.sight.wagons[1];
+      focus = [at.x, world.terrain.bedAt(at.z), at.z];
+    } else if (run && st.sight.aimed && style !== 'hot') {
       const silo = world.map.silos[st.sight.style === 'string' ? 1 : st.sight.index];
       focus = [silo.x, world.terrain.groundAt(silo.x, silo.z), silo.z];
     }
-    cam = camera(frozen ? 0 : dt, s, world.terrain, { aspect, distance: settings.camera, lookBack: lookHeld && !run, bombing: run, focus, time });
+    cam = camera(frozen ? 0 : dt, s, world.terrain, { aspect, distance: settings.camera, lookBack: lookHeld && !run, bombing: run, focus, time, room: Math.max(1, Math.min(1.25, raid.craft.span / 21.5)) });
   }
-  const { things, beams } = stage(raid, { camera: cam, time, silos });
+  const { things, beams } = stage(raid, { camera: cam, time, silos, wind: effects.wind });
+  // In the finale the bomber is wherever the last bomb needs it to be.
+  const plane = ride ? { ...s, ...bomberAt(ride.state), phase: 'fly' } : s;
   const info = renderer.render({
-    camera: cam, state: s, basis: basis(s.yaw, s.pitch, s.roll), effects, time, look: settings,
+    camera: cam, state: plane, basis: basis(plane.yaw, plane.pitch, plane.roll), effects, time, look: ride ? { ...settings, haze: settings.haze * 0.24 } : settings,
+    heat: raid.heat?.state.heat ?? 0,
     controls: applied, things, beams: away ? [] : beams, hidePlane: away,
     // Somebody has thoughtfully lit a flare over the target.
     flare: looking && world.map.night ? (run ? 0.6 : 0.8) : 0,
   });
-  if (looking) {
+  if (ride && mode !== 'over') {
+    finaleView.draw(ride.state);
+    hud.hold(input);
+    if (!frozen && ride.state.stage !== 'jam') sightView.shoot(dt, canvas, world.map.silos.length - 1);
+  } else if (looking) {
     if (run) {
-      attackView.draw(st.sight, raid.sight.cue(), cam, world, settings);
+      attackView.draw(st.sight, raid.sight.cue(), cam, world, { invert: settings.invert, rule: raid.sight.rule, film: replay });
       hud.hold(input);
     } else sightView.draw(st.sight, raid.sight.cue());
-    if (!frozen) sightView.grab(dt, canvas, st.sight);
+    if (!frozen) sightView.grab(dt, canvas, st.sight, replay);
   } else if (mode !== 'title') hud.update(raid, input);
   return info;
 }
@@ -658,18 +836,27 @@ let frames = 0;
 let since = last;
 let info = null;
 
+// Behind the debrief the bomber flies gently to a halt, before the land runs out.
+function lingering() {
+  if (mode !== 'over' || raid.finale) return 1;
+  return Math.max(0, Math.min(1, (world.map.finish + 1400 - raid.state.flight.z) / 700));
+}
+
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (mode === 'briefing') {
     briefing.step(dt);
     music.update();
+  } else if (mode === 'ending') {
+    endings.step(dt);
+    music.update();
   } else if (mode === 'warroom') {
     music.update();
   } else {
     if (mode !== 'paused') {
       time += dt;
-      owed += dt;
+      owed += dt * lingering();
       while (owed >= STEP) {
         step();
         owed -= STEP;
@@ -695,7 +882,7 @@ function steer(e) {
   if (mode !== 'flying' && mode !== 'sight') return;
   const flip = settings.invert ? -1 : 1;
   // At the sight the cross goes where the mouse goes, and stops when it does.
-  if (mode === 'sight' && !flownRun()) {
+  if (mode === 'sight' && !handsOn()) {
     const metres = (SPAN / canvas.clientHeight) * settings.mouse;
     aim.x += e.movementX * metres;
     aim.z -= e.movementY * metres * flip;
@@ -721,7 +908,7 @@ window.addEventListener('mousedown', (e) => {
     // On a run, as in flight, the first click only takes hold of the mouse.
     if (!document.pointerLockElement) {
       lockMouse();
-      if (!flownRun()) pressed.release = true;
+      if (!handsOn()) pressed.release = true;
     } else pressed.release = true;
   } else if (mode === 'flying') {
     // The first click only takes hold of the mouse.
@@ -751,10 +938,10 @@ window.addEventListener('keydown', (e) => {
     else if (mode === 'paused') resume();
     return;
   }
-  if (mode === 'briefing') {
+  if (mode === 'briefing' || mode === 'ending') {
     if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button')) {
       e.preventDefault();
-      briefing.next();
+      (mode === 'ending' ? endings : briefing).next();
     }
     return;
   }
@@ -787,6 +974,9 @@ $('start').addEventListener('click', () => {
 });
 $('fresh').addEventListener('click', newWar);
 for (const b of document.querySelectorAll('[data-raid]')) b.addEventListener('click', () => jump(Number(b.dataset.raid)));
+$('endings').addEventListener('click', showEnding);
+$('last-bomb').addEventListener('click', lastBomb);
+$('ending').querySelector('button').addEventListener('click', () => endings.next());
 $('own-war').addEventListener('click', ownWar);
 $('leave').addEventListener('click', goTitle);
 $('briefing').querySelector('button').addEventListener('click', openWarRoom);
@@ -844,6 +1034,7 @@ window.mtt = {
   get film() {
     return sightView.film;
   },
+  startEnding, lastBomb, endings,
   startBriefing, openWarRoom, takeOff, pause, resume, goTitle, briefing, warroom, finish,
   // Let a scripted crew fly on without waiting for real time, then draw.
   skip(seconds, crew = 'steady') {

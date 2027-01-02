@@ -1,8 +1,8 @@
 // Checks on the flying, defences, bombsight and campaign rules, using a flat test field with
 // things planted exactly where they are needed.   node tools/rules.mjs
 
-import { B47, B50 } from '../src/sim/aircraft.js';
-import { dusters, fitWing, loadCampaign, newCampaign, settle, usualWing } from '../src/sim/campaign.js';
+import { AIRCRAFT, B47, B50, B52, X6 } from '../src/sim/aircraft.js';
+import { dusters, ending, fitWing, loadCampaign, newCampaign, RAID_COUNT, settle, SILOS, usualWing } from '../src/sim/campaign.js';
 import { arrival, createDefences, lineOfSight, MIG_CLOSE, MIG_FRESH, radarFloor, UNSEEN_BELOW, WARNING } from '../src/sim/defences.js';
 import { basis } from '../src/sim/basis.js';
 import { createFlight } from '../src/sim/flight.js';
@@ -10,6 +10,10 @@ import { createOutlook } from '../src/sim/outlook.js';
 import { createSight } from '../src/sim/sight.js';
 import { createAttack } from '../src/sim/attack.js';
 import { runStick } from '../src/sim/autopilot.js';
+import { createChase } from '../src/sim/chase.js';
+import { createFinale, RIDE, rideStick } from '../src/sim/finale.js';
+import { createHeat, HEAT } from '../src/sim/heat.js';
+import { createHot } from '../src/sim/hot.js';
 import { createWing } from '../src/sim/wing.js';
 import { PINE } from '../src/world/scenery.js';
 
@@ -226,7 +230,7 @@ const told = (lag) => {
     return seen !== null && a.t >= seen + lag;
   };
 };
-for (const style of ['skip', 'toss', 'string']) {
+for (const style of ['skip', 'toss', 'string', 'chute']) {
   let good = 0;
   let tries = 0;
   for (let seed = 1; seed <= 12; seed++) {
@@ -262,6 +266,150 @@ const still = runIn('string', told(0), { hand: (input) => (input.x = 0) });
 check('string: a ring left where it started misses the row', still.results.every((r) => r !== 'hit'), still.results.join());
 const ragged = runIn('string', (c) => c.dist < -60);
 check('string: started late it misses the first', ragged.results[0] === 'miss' && ragged.results.includes('hit'), ragged.results.join());
+// One big bomb, which goes where the wind goes.
+{
+  const dropped = runIn('chute', (c, a) => a.released === false && Math.abs(a.ring.x - a.target.x) < 8 && Math.abs(a.ring.z - a.target.z) < 20, {
+    hand: (input, c, s, a) => (input.x = Math.max(-1, Math.min(1, input.x - (a.wind.side * 6.5) / 120))),
+  });
+  check('chute: dropped straight at the silo, it drifts away', dropped.results[0] !== 'hit', dropped.results[0]);
+  const lazy = runIn('chute', told(0), { hand: (input, c, s, a) => a.released && (input.y = 0) });
+  check('chute: whoever does not leave is caught by their own bomb', lazy.types.includes('ownblast') && !runIn('chute', told(0)).types.includes('ownblast'));
+}
+
+// The train.
+function pursue({ seed = 3, press = (c) => c.now, hand } = {}) {
+  const ground = field();
+  Object.assign(ground.terrain, { railX: (z) => Math.sin(z / 900) * 60, bedAt: () => 0, inTunnel: (z) => z > 3000 && z < 3200 });
+  const rail = { start: 1000, end: 9000, tunnels: [{ z: 3100, length: 200, h: 40 }] };
+  const flight = createFlight(ground, B52, { bumps: 0 });
+  const chase = createChase(rail, [{}, {}, {}], { terrain: ground.terrain, flight, seed, flak: 1 });
+  const held = {};
+  const events = [];
+  let steps = 0;
+  for (; steps < 60 * 90 && !chase.state.done; steps++) {
+    const input = runStick(chase, flight.state, ground.terrain, held);
+    hand?.(input, chase.state);
+    input.release = press(chase.cue(), chase.state);
+    events.push(...chase.step(1 / 60, input));
+  }
+  return { state: chase.state, types: events.map((e) => e.type), seconds: steps / 60 };
+}
+{
+  let hits = 0;
+  for (let seed = 1; seed <= 8; seed++) hits += pursue({ seed }).state.hit.filter(Boolean).length;
+  check(`chase: waiting for the word gets every wagon (${hits} of 24)`, hits === 24);
+  // Seen, thought about, and pressed most of a second later.
+  const slow = () => {
+    let since = 0;
+    return (c) => (since = c.now ? since + 1 / 60 : 0) > 0.8;
+  };
+  let late = 0;
+  for (let seed = 1; seed <= 8; seed++) late += pursue({ seed, press: slow() }).state.hit.filter(Boolean).length;
+  check(`chase: so does a slow hand (${late} of 24)`, late === 24);
+  // Green, and then the lid starts to shut before the bomb is down.
+  const last = pursue({ press: (c) => c.now && c.left < 0.1 });
+  check('chase: a bomb let go at the last moment still counts', last.state.hit.every(Boolean) && !last.types.includes('clang'), last.state.hit.join());
+  const shut = pursue({ press: (c, a) => !a.open && a.caught && c.on });
+  check('chase: on a shut lid it only clangs', shut.types.includes('clang') && shut.state.hit.every((v) => !v), shut.state.hit.join());
+  const wide = pursue({ hand: (input) => (input.x = 1), press: (c) => c.open });
+  check('chase: beside the line it only digs', wide.types.includes('crater') && wide.state.hit.every((v) => !v));
+  const keen = pursue({ press: (c, a) => !a.caught });
+  check('chase: nothing drops until it has caught up', !keen.types.includes('release'));
+  let most = 0;
+  const idle = pursue({ press: () => false, hand: (input, a) => (most = Math.max(most, a.wagons.filter((w) => w.lid > 0.5).length)) });
+  check('chase: one lid at a time, and plenty of them', most === 1 && idle.state.opened >= 6, `${most} at once, ${idle.state.opened} in all`);
+  check('chase: never dropping, the train gets away, and it ends', idle.state.done && idle.types.includes('passed') && idle.types.includes('tunnel'), `${idle.seconds.toFixed(0)} s`);
+}
+
+// The reactor.
+{
+  const hours = (load, cooling, seconds, heat = createHeat({ bombs: 2 })) => {
+    const events = [];
+    let t = 0;
+    for (; t < seconds; t += 1 / 60) events.push(...heat.step(1 / 60, { load, cooling }).map((e) => ({ ...e, t })));
+    return { heat, events, at: (type) => events.find((e) => e.type === type)?.t };
+  };
+  const flat = hours(1, null, 120);
+  check('heat: flat out it warns, warns again, and then a bomb leaves', flat.at('warm') < flat.at('hot') && flat.at('hot') < flat.at('ideas') && flat.at('ideas') < flat.at('cookoff'));
+  check(`heat: with time to do something about it (${(flat.at('cookoff') - flat.at('warm')).toFixed(1)} s)`, flat.at('cookoff') - flat.at('ideas') > 5 && flat.at('cookoff') - flat.at('warm') > 12);
+  check('heat: it cannot lose more bombs than it has', flat.heat.state.bombs === 0 && flat.events.filter((e) => e.type === 'cookoff').length === 2);
+  check('heat: cruising never troubles anybody', !hours(0.55, null, 300).events.length);
+  const cool = (load, by) => {
+    const heat = createHeat({ bombs: 2 });
+    heat.state.heat = 0.95;
+    hours(load, by, 3, heat);
+    return 0.95 - heat.state.heat;
+  };
+  check('heat: clouds and lakes cool it at least three times as fast as slowing down', cool(0.4, 'cloud') > cool(0, null) * 3 && cool(0, null) > 0.05, `${cool(0.4, 'cloud')} ${cool(0, null)}`);
+  check('heat: leaving in time saves the bomb', (() => {
+    const heat = createHeat({ bombs: 2 });
+    hours(1, null, flat.at('ideas') + 2, heat);
+    hours(0.3, 'lake', 10, heat);
+    return heat.state.bombs === 2;
+  })() && HEAT.fuse >= 5);
+}
+
+// The hot run.
+function pass({ seed = 3, press = (c) => c.now, throttle = null } = {}) {
+  const ground = field();
+  const flight = createFlight(ground, X6, { bumps: 0 });
+  const heat = createHeat({ bombs: 2 });
+  const hot = createHot([{ x: 0, z: 6000 }, { x: 60, z: 7600 }], { terrain: ground.terrain, flight, heat, seed, flak: 1 });
+  flight.state.throttle = 0.6;
+  const held = {};
+  const events = [];
+  for (let i = 0; i < 60 * 90 && !hot.state.done; i++) {
+    const input = runStick(hot, flight.state, ground.terrain, held);
+    if (throttle !== null) input.throttle = throttle;
+    input.release = press(hot.cue(), hot.state);
+    events.push(...hot.step(1 / 60, input));
+  }
+  return { results: hot.state.results, events, late: events.filter((e) => e.type === 'sightflak' && e.late).length, shaken: events.filter((e) => e.type === 'sightflak' && !e.late).length };
+}
+{
+  const tally = (options) => {
+    let hits = 0;
+    for (let seed = 1; seed <= 12; seed++) hits += pass({ seed, ...options }).results.filter((r) => r === 'hit').length;
+    return hits;
+  };
+  const wise = tally({});
+  // Dropping as the ring goes by, without waiting for the word.
+  const blind = (c) => Math.abs(c.dist) < 20;
+  const rash = tally({ throttle: 1, press: blind });
+  const eased = tally({ press: blind });
+  check(`hot: fast and then easing off does it (${wise} of 24)`, wise >= 22);
+  check(`hot: flat out all the way the ring cannot be trusted (${rash} against ${eased})`, rash < eased - 3);
+  check('hot: at speed the guns are late, and slowly they are not', pass({ throttle: 1 }).shaken === 0 && pass({ throttle: -1 }).shaken > 3);
+}
+
+// The last bomb.
+{
+  const down = (skill, seed = 2) => {
+    const ride = createFinale({ x: 0, z: 9000 }, { terrain: field().terrain, seed });
+    const events = [];
+    let t = 0;
+    let riding = 0;
+    for (; t < 120 && !ride.state.done; t += 1 / 60) {
+      if (ride.state.stage === 'ride') riding += 1 / 60;
+      events.push(...ride.step(1 / 60, skill ? rideStick(ride, skill) : { x: 0, y: 0 }));
+    }
+    return { state: ride.state, riding, types: events.map((e) => e.type) };
+  };
+  const story = 'jam climb kick ride halfway arrive cork seeds truth sneeze landed'.split(' ');
+  const hands = down(null);
+  check('finale: with no hands at all it still arrives, and everything happens in order',
+    hands.state.done && story.every((type, i) => hands.types.indexOf(type) >= 0 && (!i || hands.types.indexOf(type) > hands.types.indexOf(story[i - 1]))), hands.types.join());
+  check(`finale: it is about 25 seconds (${hands.riding.toFixed(0)})`, Math.abs(hands.riding - RIDE.fall) < 1);
+  let good = 0;
+  let poor = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    good += down('good', seed).state.score / 10;
+    poor += down(null, seed).state.score / 10;
+  }
+  check(`finale: steering is worth something (${good.toFixed(2)} against ${poor.toFixed(2)})`, good > 0.9 && poor < 0.7);
+}
+check('every aeroplane has a port and a name for each engine', Object.values(AIRCRAFT).every((c) => c.ports.length === c.engines.length));
+
 const row = runIn('string', told(0));
 const first = row.events.find((e) => e.type === 'release').t;
 const last = row.events.filter((e) => e.type === 'bomb-hit' || e.type === 'crater').at(-1).t;
@@ -446,8 +594,13 @@ function against(map, { seconds = 30, height = 60, over, pace, escort = false, r
   const second = settle(won.next, { silos: 3, wingLost: ['jammer'] }, ['jammer']);
   check('a replacement arrives only every second raid', !won.report.replacement && second.report.replacement === 'jammer');
   let c = start;
-  for (let i = 0; i < 4; i++) c = settle(c, { silos: 2, wingLost: [] }).next;
-  check('four raids passed is the end of the war so far', c.done && c.silos === 8);
+  for (let i = 0; i < RAID_COUNT - 1; i++) c = settle(c, { silos: 2, wingLost: [] }).next;
+  check('six raids passed is not the end of the war', !c.done && c.raid === 7);
+  c = settle(c, { silos: 3, wingLost: [], ride: 0.8 }).next;
+  check('seven is, and the ride is remembered', c.done && c.silos === 15 && loadCampaign(JSON.stringify(c)).ride === 0.8);
+  const end = (silos, home) => ending({ ...start, silos, hangar: { jammer: home, hunter: 0, decoy: 0, fighter: 0 } }).key;
+  check('there are four endings, by silos and by who came home',
+    [end(SILOS, 9), end(SILOS, 1), end(8, 9), end(8, 1)].join() === 'parade,guests,yellow,gardener', [end(SILOS, 9), end(SILOS, 1), end(8, 9), end(8, 1)].join());
 
   const bare = { ...start, hangar: { jammer: 1, hunter: 0, decoy: 0, fighter: 0 } };
   const map = { roles: ['jammer', 'hunter'] };

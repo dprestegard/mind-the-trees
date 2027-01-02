@@ -40,6 +40,10 @@ export function createHud(root) {
     }
   };
   const marks = [];
+  const heatPlate = $('#heat');
+  const heatBar = $('#heat i b');
+  const heatWord = $('#heat span');
+  const heatBombs = $('#heat small');
   const boxes = [];
   for (let i = 0; i < 5; i++) {
     const box = document.createElement('div');
@@ -117,6 +121,14 @@ export function createHud(root) {
     text(speed, `${Math.round(s.v * KNOTS)}`);
     throttle.style.width = `${s.throttle * 100}%`;
     engines.forEach((lamp, i) => lamp.classList.toggle('out', !s.engines[i]));
+    heatPlate.hidden = !raid.heat;
+    if (raid.heat) {
+      const { heat, idea, bombs, cooling } = raid.heat.state;
+      heatBar.style.height = `${Math.min(100, heat * 80)}%`;
+      heatPlate.dataset.hot = heat >= 1 ? 2 : heat > 0.68 ? 1 : 0;
+      text(heatWord, cooling === 'cloud' ? 'CLOUD: COOLING' : cooling === 'lake' ? 'LAKE: COOLING' : idea > 0 ? 'BOMBS UNEASY' : heat > 0.68 ? 'HOT' : 'REACTOR');
+      text(heatBombs, `${bombs} bomb${bombs === 1 ? '' : 's'}`);
+    }
     text(foliage, s.foliage ? `Shrubbery aboard: ${s.foliage}` : '');
     progress.style.left = `${Math.min(100, Math.max(0, (s.z / map.finish) * 100))}%`;
     hold(input);
@@ -127,6 +139,7 @@ export function createHud(root) {
     let soonest = Infinity;
     let coming = 0;
     let short = false;
+    let long = false;
     let groping = true;       // every missile after you has lost sight of you, for now
     let n = 0;
     const point = (thing, kind) => {
@@ -150,6 +163,7 @@ export function createHud(root) {
       soonest = Math.min(soonest, time);
       if (!m.blind) groping = false;
       if (m.type === 's125') short = true;
+      if (m.type === 's200') long = true;
       coming++;
       point(m, '');
     }
@@ -164,7 +178,8 @@ export function createHud(root) {
     if (s.phase !== 'fly') message = '';
     else if (soonest < 2.4 || shooting) [message, kind] = ['TURN HARD NOW', 'now'];
     else if (soonest < Infinity && groping && !mig) [message, kind] = ['IT CANNOT SEE YOU: stay hidden', 'missile'];
-    else if (soonest < Infinity && !groping) [message, kind] = [short ? `${coming > 1 ? `${coming} SHORT POLES` : 'SHORT POLE'}: get behind a hill, or wait and turn` : `${coming > 1 ? `${coming} MISSILES: get low, or turn for each one` : 'MISSILE: get low, or wait and turn'}`, 'missile'];
+    else if (soonest < Infinity && !groping) [message, kind] = [short ? `${coming > 1 ? `${coming} SHORT POLES` : 'SHORT POLE'}: get behind a hill, or wait and turn` : long ? `${coming > 1 ? `${coming} POLES, ONE LONG` : 'LONG POLE'}: get right down, or wait and turn` : `${coming > 1 ? `${coming} MISSILES: get low, or turn for each one` : 'MISSILE: get low, or wait and turn'}`, 'missile'];
+    else if (raid.heat?.state.idea > 0) [message, kind] = ['REACTOR TOO HOT: cloud, lake, or ease off, or a bomb leaves', 'lock'];
     else if (mig && !mig.fired) [message, kind] = [mig.again ? 'MiG COMING ROUND AGAIN: turn hard when he fires' : 'MiG BEHIND: turn hard when he fires, not before', 'missile'];
     else if (d.flak.some((g) => g.engaged)) [message, kind] = ['FLAK: weave, a gentle curve will not do', 'flak'];
     else if (d.lit) [message, kind] = ['SEARCHLIGHT: get out of the beam', 'flak'];

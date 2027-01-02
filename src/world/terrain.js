@@ -23,9 +23,9 @@ const KNOLL = 300;   // metres between places where a knoll may stand
 const cellKey = (i, j) => i * 10007 + j;
 
 // Little wooded humps all over the fields: go round, or hop over and be seen.
-function makeKnolls(map, riverX) {
+function makeKnolls(map, riverX, railX) {
   const R = rng(map.seed + 40);
-  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos];
+  const sites = [...map.radars, ...map.sams, ...map.flak, ...(map.lights || []), ...map.silos, ...(map.yard || [])];
   const knolls = new Map();
   for (let i = Math.floor(map.west / KNOLL); i <= Math.ceil(map.east / KNOLL); i++) {
     for (let j = 0; j <= Math.ceil((map.finish + 1500) / KNOLL); j++) {
@@ -34,6 +34,7 @@ function makeKnolls(map, riverX) {
       // Not at the start, on a village, in the water or under anybody's feet.
       if (k.z < 900 || Math.abs(k.x - riverX(k.z)) < k.r + 40) continue;
       if (map.villages.some((v) => Math.hypot(k.x - v.x, k.z - v.z) < k.r + 210)) continue;
+      if (railX && Math.abs(k.x - railX(k.z)) < k.r + 90) continue;
       if (sites.some((s) => Math.hypot(k.x - s.x, k.z - s.z) < k.r + 130)) continue;
       if (map.lakes.some((l) => Math.hypot(k.x - l.x, k.z - l.z) < k.r + l.r + 60)) continue;
       knolls.set(cellKey(i, j), k);
@@ -46,6 +47,13 @@ export function makeTerrain(map) {
   const seed = map.seed;
   const riverX = spline(map.river);
   const roadX = spline(map.road);
+  // A railway, if there is one: nearly level, with a few hills put there for it to
+  // go through.
+  const rail = map.rail;
+  const railX = rail ? spline(rail.points) : null;
+  const bedAt = (z) => 11 + 2.5 * Math.sin(z / 760);
+  const mound = (z) => Math.max(0, ...rail.tunnels.map((t) => t.h * smooth(0, 1, (t.length / 2 + 30 - Math.abs(z - t.z)) / 115)));
+  const railway = (z) => rail && z > rail.start - 900 && z < rail.end + 900;
   const lakes = map.lakes.map((l) => ({ ...l, level: 3.5 }));
 
   const X0 = map.west;
@@ -56,12 +64,14 @@ export function makeTerrain(map) {
   const heights = new Float32Array(nx * nz);
   // How much of each point is hillside, for ground colour and tree planting.
   const hills = new Float32Array(nx * nz);
-  const knolls = makeKnolls(map, riverX);
+  const knolls = makeKnolls(map, riverX, railX);
 
   for (let j = 0; j < nz; j++) {
     const z = Z0 + j * CELL;
     const river = riverX(z);
     // Only the hills that reach this far up the map matter to this row.
+    const track = railway(z) ? railX(z) : null;
+    const over = track === null ? 0 : mound(z);
     const near = map.hills.filter((h) => z > Math.min(h.a[1], h.b[1]) - h.r * 1.3 && z < Math.max(h.a[1], h.b[1]) + h.r * 1.3);
     for (let i = 0; i < nx; i++) {
       const x = X0 + i * CELL;
@@ -101,6 +111,13 @@ export function makeTerrain(map) {
           hill *= 1 - k;
         }
       }
+      if (track !== null) {
+        const d = Math.abs(x - track);
+        const k = 1 - smooth(26, 120, d);
+        const top = over * (1 - smooth(30, 190, d));
+        h = mix(h, bedAt(z), k) + top;
+        hill = hill * (1 - k) + top;
+      }
       heights[j * nx + i] = h;
       hills[j * nx + i] = hill;
     }
@@ -128,7 +145,10 @@ export function makeTerrain(map) {
   let along = null;
   const terrain = {
     x0: X0, z0: Z0, x1: X1, z1: Z1, nx, nz, cell: CELL, heights, hills, lakes,
-    riverX, roadX, waterAt,
+    riverX, roadX, railX, bedAt, waterAt,
+    // Under one of the railway's hills.
+    inTunnel: (z) => !!rail && rail.tunnels.some((t) => Math.abs(z - t.z) < t.length / 2),
+    onRailway: (x, z, pad) => !!railway(z) && Math.abs(x - railX(z)) < pad,
     halfWidth: () => map.corridor,
     routeX: (z) => along(z),
     routeHeading: (z) => Math.atan2(along(z + 40) - along(z - 40), 80),

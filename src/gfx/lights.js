@@ -36,6 +36,33 @@ export const LIGHTS = {
     cloudLit: [0.60, 0.62, 0.62], cloudDark: [0.24, 0.27, 0.34], cloudCover: 0.36, mountain: [0.34, 0.38, 0.44],
     fog: 1250, stars: 0, mist: [0.70, 0.72, 0.72], tint: [0.76, 0.78, 0.8],
   },
+  // Raid 5: high summer, noon, washing weather.
+  noon: {
+    sun: unit([0.42, 0.80, -0.42]),
+    horizon: [0.80, 0.89, 0.93], midsky: [0.42, 0.66, 0.90], zenith: [0.14, 0.36, 0.72],
+    ambientLow: [0.38, 0.40, 0.34], ambientHigh: [0.60, 0.70, 0.80], sunlight: [0.84, 0.78, 0.58], shade: [0.42, 0.46, 0.58],
+    glow: [0.10, 0.09, 0.03], halo: [0.24, 0.22, 0.14], disc: [1.0, 1.0, 0.92], discSize: 0.9995,
+    cloudLit: [1.0, 1.0, 0.98], cloudDark: [0.74, 0.80, 0.88], cloudCover: 0.57, mountain: [0.48, 0.60, 0.74],
+    fog: 1700, stars: 0, mist: [0.96, 0.97, 0.98], tint: [1.04, 1.04, 1.02],
+  },
+  // Raid 6: late on a harvest evening, everything gold, long shadows.
+  gold: {
+    sun: unit([0.66, 0.36, -0.66]),
+    horizon: [1.0, 0.78, 0.40], midsky: [0.90, 0.66, 0.50], zenith: [0.36, 0.40, 0.60],
+    ambientLow: [0.44, 0.32, 0.24], ambientHigh: [0.62, 0.56, 0.58], sunlight: [1.04, 0.70, 0.30], shade: [0.48, 0.40, 0.56],
+    glow: [0.30, 0.19, 0.02], halo: [0.38, 0.26, 0.06], disc: [1.0, 0.92, 0.62], discSize: 0.9989,
+    cloudLit: [1.0, 0.80, 0.48], cloudDark: [0.74, 0.50, 0.50], cloudCover: 0.55, mountain: [0.66, 0.46, 0.44],
+    fog: 1500, stars: 0, mist: [1.0, 0.88, 0.68], tint: [1.04, 0.96, 0.84],
+  },
+  // Raid 7: nobody is sure what time it is. The sky has gone the wrong colour.
+  wrong: {
+    sun: unit([0.52, 0.52, -0.62]),
+    horizon: [0.68, 0.90, 0.46], midsky: [0.34, 0.44, 0.52], zenith: [0.24, 0.10, 0.36],
+    ambientLow: [0.32, 0.30, 0.38], ambientHigh: [0.48, 0.56, 0.58], sunlight: [0.64, 0.78, 0.42], shade: [0.50, 0.42, 0.64],
+    glow: [0.12, 0.20, 0.03], halo: [0.20, 0.34, 0.08], disc: [0.92, 1.0, 0.72], discSize: 0.9988,
+    cloudLit: [0.72, 0.84, 0.56], cloudDark: [0.36, 0.24, 0.46], cloudCover: 0.48, mountain: [0.32, 0.28, 0.46],
+    fog: 1700, stars: 0.5, mist: [0.78, 0.90, 0.70], tint: [0.86, 0.92, 0.84],
+  },
   // Raid 4: night, by a big moon.
   moon: {
     sun: unit([0.55, 0.60, -0.58]),

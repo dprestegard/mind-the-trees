@@ -7,8 +7,12 @@
 //   toss    you aim it: the mouse moves the ring, pull up when told, and drop as
 //           the ring walks onto the silo
 //   string  you aim it: one press, then a row of bombs along all three silos
+//   chute   you aim it: one huge bomb a silo, on a parachute. The wind
+//           carries it well away from the ring, so drop upwind, then get clear of the bang
+//
+// The train of raid 6 is in chase.js and the one hot pass of raid 7 in hot.js.
 
-import { clamp, rng } from '../world/noise.js';
+import { clamp, mix, rng } from '../world/noise.js';
 import { basis, toWorld } from './basis.js';
 import { AFTER } from './sight.js';
 
@@ -29,6 +33,9 @@ export const RUNS = {
   // bombs: in the string; spacing: metres between them; early: the ring may be
   // this far short of the first silo when you press.
   string: { reach: 280, wide: 26, start: 1600, height: 65, fall: 1.7, speed: 140, bombs: 13, spacing: 46, early: 180 },
+  // wind: metres a second, least and most. flee: seconds after letting go in which
+  // to start getting clear.
+  chute: { reach: 270, long: 95, wide: 34, start: 1500, height: 105, fall: 6.5, speed: 130, climb: 0.2, wind: [6.5, 9.5], flee: 3.4 },
 };
 
 export const AIM = 120;          // metres the ring moves, from the middle of the mouse's travel to one end
@@ -58,6 +65,9 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     aimed,                   // the mouse moves the ring, and the bomber flies itself
     called: false,           // for a toss: the pull-up has been shouted for
     pulled: -1,              // and how long ago it was done, if it has been
+    wind: null,              // for a parachute: { x, z } metres a second, and `side` across the run
+    fleeing: false,          // and whether you have begun to get clear of it
+    off: null,               // by how much a parachute missed: { along, across }
   };
   let gust = 0;
   // An aimed run, measured along the line it is flown on and to the right of it.
@@ -76,17 +86,25 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
   });
 
   function set(i) {
-    Object.assign(state, { index: i, t: 0, result: null, after: 0, released: false, bombs: [], left: 0, called: false, pulled: -1 });
+    Object.assign(state, { index: i, t: 0, result: null, after: 0, released: false, bombs: [], left: 0, called: false, pulled: -1, fleeing: false, off: null });
     const row = style === 'string';
     const first = silos[0];
     const last = silos[silos.length - 1];
     // A row is flown along; anything else from more or less straight in front.
     const heading = row ? Math.atan2(last.x - first.x, last.z - first.z) : (R() - 0.5) * 0.14;
-    const off = (R() < 0.5 ? -1 : 1) * (aimed ? 45 + R() * 35 : 20 + R() * 45);
+    const off = (R() < 0.5 ? -1 : 1) * (style === 'chute' ? 15 + R() * 25 : aimed ? 45 + R() * 35 : 20 + R() * 45);
     const at = targets[row ? 0 : i];
     const dx = Math.sin(heading);
     const dz = Math.cos(heading);
     state.line = { x: at.x, z: at.z, dx, dz };
+    if (rule.wind) {
+      // Mostly across, with a little along, and never the same way twice running.
+      const blow = mix(rule.wind[0], rule.wind[1], R());
+      const side = state.wind ? -Math.sign(state.wind.side) : R() < 0.5 ? -1 : 1;
+      const off = (R() - 0.5) * 0.7;
+      const [across, on] = [side * blow * Math.cos(off), blow * Math.sin(off)];
+      state.wind = { x: dz * across + dx * on, z: dz * on - dx * across, side: across, along: on, blow };
+    }
     flight.place(at.x - dx * rule.start + dz * off, at.z - dz * rule.start - dx * off, heading + (aimed ? 0 : (R() - 0.5) * 0.05), rule.height);
     Object.assign(s, { snag: null });
     u = climbed = 0;
@@ -127,13 +145,19 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
   // target is. across: to the right is positive.
   function cue() {
     const silo = current();
-    const { along, across } = sighting(targets[silo]);
+    let { along, across } = sighting(targets[silo]);
+    // Allowing for the wind, which the ring does not.
+    if (state.wind) {
+      along -= state.wind.along * rule.fall;
+      across -= state.wind.side * rule.fall;
+    }
     const dist = along - reach();
     const on = Math.abs(across) <= rule.wide * 0.9;
     const high = style === 'skip' && s.agl > rule.ceiling;
     const pull = style === 'toss' && state.called && state.pulled < 0 && !state.result;
     let now = false;
     if (style === 'skip') now = on && !high && Math.abs(dist) <= rule.long * 0.85;
+    else if (style === 'chute') now = on && Math.abs(dist) <= rule.long * 0.85;
     else if (style === 'toss') now = on && state.pulled >= SETTLE && Math.abs(dist) <= rule.long * 0.85;
     else now = on && dist >= 0 && dist <= rule.early - 20;
     return { now: now && !state.released && !state.result && state.t >= ARM, on, high, pull, along, across, dist, silo };
@@ -174,8 +198,12 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     const c = cue();
     const hit = Math.abs(c.dist) <= rule.long && Math.abs(c.across) <= rule.wide;
     const outcome = !hit ? 'miss' : c.high ? 'bong' : 'hit';
-    const to = outcome === 'miss' ? state.ring : targets[state.index];
+    const blown = state.wind ? { x: state.ring.x + state.wind.x * rule.fall, z: state.ring.z + state.wind.z * rule.fall } : state.ring;
+    const to = outcome === 'miss' ? blown : targets[state.index];
     drop(to.x, to.z, outcome);
+    if (state.wind) Object.assign(state.bombs[0], { chute: 0, ring: { ...state.ring } });
+    // How far past it, and how far to the right of it, she comes down.
+    if (state.wind && !hit) state.off = { along: -c.dist, across: -c.across };
   }
 
   function move(b, h, events) {
@@ -200,6 +228,18 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
           events.push({ type: 'skipped', x: b.x, y: ground, z: b.z });
         }
       }
+    } else if (style === 'chute') {
+      // Falls like a wardrobe until the parachute opens, then goes where the wind does.
+      const open = 0.16;
+      b.chute = clamp((k - open) / 0.08, 0, 1);
+      const on = Math.min(1, k / (open * 1.6));
+      const ease = on * (2 - on);
+      b.x = mix(mix(x0, b.ring.x, ease), x1, k);
+      b.z = mix(mix(z0, b.ring.z, ease), z1, k);
+      const drop = k < open ? 0.34 * (k / open) ** 2 : 0.34 + 0.66 * ((k - open) / (1 - open));
+      b.y = mix(y0, y1, drop);
+      b.tilt = 0;
+      return k >= 1;
     } else if (style === 'toss') b.y = y0 + (y1 - y0) * k + rule.apex * 4 * k * (1 - k);
     else b.y = y0 + (y1 - y0) * k * k;
     b.tilt = -Math.atan2(b.y - before, Math.hypot(b.x - back[0], b.z - back[1]) || 1);
@@ -208,6 +248,12 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
 
   function land(b, events) {
     const [x, y, z] = b.to;
+    if (style === 'chute' && !state.fleeing && s.engines.filter(Boolean).length > 2) {
+      // You were told. It was a long way down, too.
+      s.invulnerable = 0;
+      events.push({ type: 'ownblast', x, y, z });
+      flight.damage((R() < 0.5 ? -1 : 1) * 15, 'ownbomb', [s.x, s.y - 2, s.z], events);
+    }
     if (style !== 'string') {
       settle(events, b.outcome, { x, y, z, why: b.outcome === 'bong' ? 'high' : undefined });
       return;
@@ -227,13 +273,13 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
   // follows it, holds its height, and after a pull climbs and then leaves.
   function cruise(h, input) {
     // A string can still be steered while it is falling; a toss is away.
-    if (!state.result && !(style === 'toss' && state.released)) a += (start + clamp(input.x, -1, 1) * AIM - a) * (1 - Math.exp(-h * 16));
-    const leaving = style === 'toss' && (state.released || state.result);
+    if (!state.result && !((style === 'toss' || style === 'chute') && state.released)) a += (start + clamp(input.x, -1, 1) * AIM - a) * (1 - Math.exp(-h * 16));
+    const leaving = style === 'toss' ? state.released || state.result : style === 'chute' && state.fleeing;
     if (leaving) a += turn * 70 * h;
     p += (a - p) * (1 - Math.exp(-h * (leaving ? 0.8 : 3)));
     const v = s.v + (rule.speed - s.v) * (1 - Math.exp(-h * 2));
     u += v * h;
-    const climbing = state.pulled >= 0 && !leaving;
+    const climbing = style === 'chute' ? leaving : state.pulled >= 0 && !leaving;
     const pitch = s.pitch + ((climbing ? rule.climb : 0) - s.pitch) * (1 - Math.exp(-h * 3));
     climbed += Math.sin(pitch) * v * h;
     const at = spot(u, p);
@@ -273,6 +319,16 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     s.invulnerable = 1;        // the run is hard enough without losing engines on it
     if (aimed) cruise(dt, input);
     else events.push(...flight.step(dt, state.result ? { x: 0, y: 0.25, throttle: 0 } : input));
+
+    // Away from it: the mouse right up, or another click.
+    if (style === 'chute' && state.released && !state.fleeing && !state.result && state.bombs[0]) {
+      const b = state.bombs[0];
+      if (b.t > 0.35 && b.t < rule.flee && (input.release || input.y > HAUL)) {
+        state.fleeing = true;
+        turn = R() < 0.5 ? -1 : 1;
+        events.push({ type: 'clear', silo: state.index });
+      }
+    }
 
     gust -= dt;
     if (gust <= 0 && flak > 0 && !state.result) {
@@ -337,5 +393,5 @@ export function createAttack(style, silos, { terrain, flight, seed = 1, flak = 1
     return events;
   }
 
-  return { state, step, cue, lid };
+  return { state, step, cue, lid, rule };
 }

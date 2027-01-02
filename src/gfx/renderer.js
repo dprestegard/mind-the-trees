@@ -8,10 +8,13 @@ import { chain, placement, rotationAbout, rotationX, rotationY, rotationZ, scali
 import { STRIDE, triangles } from './mesh.js';
 import { makeB47 } from './models/b47.js';
 import { makeB50 } from './models/b50.js';
+import { makeB52 } from './models/b52.js';
 import { makeFriendModels } from './models/friends.js';
 import { makeGroundModels } from './models/ground.js';
+import { makeLateModels } from './models/late.js';
 import { makeTrees } from './models/trees.js';
 import { makeWarModels } from './models/war.js';
+import { makeX6 } from './models/x6.js';
 import { rng } from '../world/noise.js';
 import * as S from './shaders.js';
 import { groundTextures, skinTextures } from './textures.js';
@@ -71,7 +74,7 @@ export function createRenderer(canvas, firstWorld) {
   }
 
   // Each aircraft is built the first time it is flown.
-  const MAKERS = { b50: makeB50, b47: makeB47 };
+  const MAKERS = { b50: makeB50, b47: makeB47, b52: makeB52, x6: makeX6 };
   const planes = {};
   function planeFor(name) {
     if (planes[name]) return planes[name];
@@ -87,6 +90,7 @@ export function createRenderer(canvas, firstWorld) {
       props: model.props,
       prop: model.prop && upload(model.prop),
       disc: model.disc && upload(model.disc),
+      glow: model.glow && upload(model.glow),
       ailerons: model.ailerons.map((a) => ({ ...a, mesh: upload(a.mesh) })),
       elevators: model.elevators.map((a) => ({ ...a, mesh: upload(a.mesh) })),
       rudder: { ...model.rudder, mesh: upload(model.rudder.mesh) },
@@ -98,7 +102,7 @@ export function createRenderer(canvas, firstWorld) {
   let plane = null;
 
   const groundModels = {};
-  for (const [name, m] of Object.entries({ ...makeGroundModels(), ...makeWarModels(), ...makeFriendModels() })) groundModels[name] = upload(m);
+  for (const [name, m] of Object.entries({ ...makeGroundModels(), ...makeWarModels(), ...makeFriendModels(), ...makeLateModels() })) groundModels[name] = upload(m);
   const treeModels = makeTrees().map((lods) => lods.map(upload));
 
   // ---- the ground, cut into square chunks ----
@@ -117,7 +121,7 @@ export function createRenderer(canvas, firstWorld) {
 
   let chunks = [];
   let lineTex = null;
-  const lakes = new Float32Array(12);
+  const lakes = new Float32Array(24);
   let patches = new Map();
   const slots = new Map();   // tree -> where its instance lives
   let props = [];
@@ -188,7 +192,7 @@ export function createRenderer(canvas, firstWorld) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   lakes.fill(0);
-  terrain.lakes.slice(0, 4).forEach((l, i) => lakes.set([l.x, l.z, l.r], i * 3));
+  terrain.lakes.slice(0, 8).forEach((l, i) => lakes.set([l.x, l.z, l.r], i * 3));
   }
 
   // ---- woodland, instanced per patch and kind ----
@@ -335,8 +339,9 @@ export function createRenderer(canvas, firstWorld) {
   function render(frame) {
     // things: [{ model, matrix }] for whatever else is about. beams: the same
     // for searchlights, with an alpha. hidePlane: you are looking out of it,
-    // not at it. flare: something bright over the target at night.
-    const { camera, state, basis: orient, effects, time, look, controls, things = [], beams = [], hidePlane = false, flare = 0 } = frame;
+    // not at it. flare: something bright over the target at night. heat: of an
+    // atomic bomber, 0 to 1 and a bit.
+    const { camera, state, basis: orient, effects, time, look, controls, things = [], beams = [], hidePlane = false, flare = 0, heat = 0 } = frame;
     const { craft } = plane;
     sizeTo(look.lines);
     const vp = viewProjection(camera);
@@ -378,6 +383,7 @@ export function createRenderer(canvas, firstWorld) {
       if (u.uFogDist) gl.uniform1f(u.uFogDist, fog);
       if (u.uTime) gl.uniform1f(u.uTime, time);
       if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 3);
+      if (u.uShadowHalf) gl.uniform1f(u.uShadowHalf, Math.max(28, craft.span + 2.5));
     };
 
     // Where every moving part of the aircraft is this frame.
@@ -386,7 +392,7 @@ export function createRenderer(canvas, firstWorld) {
     const swing = (part, angle, otherwise) => hinge(part.hinge, part.axis ? rotationAbout(part.axis, angle) : otherwise(angle));
     const solidParts = [{ mesh: plane.body, matrix: planeMatrix, flex }];
     for (const a of plane.ailerons) solidParts.push({ mesh: a.mesh, matrix: swing(a, controls.x * a.side * 0.42, rotationX), flex });
-    for (const a of plane.elevators) solidParts.push({ mesh: a.mesh, matrix: swing(a, controls.y * 0.4, rotationX), flex: 0 });
+    for (const a of plane.elevators) solidParts.push({ mesh: a.mesh, matrix: swing(a, controls.y * 0.4 * (a.sign || 1), rotationX), flex: 0 });
     solidParts.push({ mesh: plane.rudder.mesh, matrix: swing(plane.rudder, -controls.x * 0.25, rotationY), flex: 0 });
 
     const wedged = effects.wedged;
@@ -470,6 +476,12 @@ export function createRenderer(canvas, firstWorld) {
     gl.uniform1f(m.u.uShine, 0.55);
     for (const part of hidePlane ? [] : solidParts) draw(part.mesh, part.matrix, part.flex);
     for (const part of hidePlane ? [] : leafParts) draw(part.mesh, part.matrix);
+    if (plane.glow && !hidePlane) {
+      // Dull when it is cold; when it is hot it lights itself, and flickers.
+      gl.uniform1f(m.u.uGlow, Math.min(1, heat) * (heat > 0.9 ? 0.85 + Math.sin(time * 21) * 0.15 : 1));
+      draw(plane.glow, planeMatrix);
+      gl.uniform1f(m.u.uGlow, 0);
+    }
 
     // Heads turn: pilots toward the turn, gunners toward whatever just happened.
     gl.uniform1f(m.u.uShine, 0.2);

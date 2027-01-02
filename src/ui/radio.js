@@ -6,7 +6,8 @@
 
 import { radarFloor, UNSEEN_BELOW } from '../sim/defences.js';
 import {
-  callLines, LATE, LINES, MIND, POMIDOROV, POMIDOROV_NIGHT, POMIDOROV_SILO, POMIDOROV_STORM, POMIDOROV_WALTZ, SIGHT, SPEAKERS, WING,
+  callLines, FINALE, LATE, LINES, MIND, POMIDOROV, POMIDOROV_GLOW, POMIDOROV_HOME, POMIDOROV_NIGHT, POMIDOROV_SILO,
+  POMIDOROV_STORM, POMIDOROV_TRAIN, POMIDOROV_WALTZ, SIGHT, SPEAKERS, WING,
 } from '../text/chatter.js';
 
 const URGENT = 3;        // damage, warnings and endings: said whatever else is going on
@@ -98,7 +99,7 @@ export function createRadio(element, speak) {
     // map: which raid this is, for the first remark and the neighbour's mood.
     takeoff(map = {}) {
       night = !!map.night;
-      grumbles = map.night ? POMIDOROV_NIGHT : map.light === 'storm' ? POMIDOROV_STORM : POMIDOROV;
+      grumbles = { 3: POMIDOROV_STORM, 4: POMIDOROV_NIGHT, 5: POMIDOROV_HOME, 6: POMIDOROV_TRAIN, 7: POMIDOROV_GLOW }[map.number] || POMIDOROV;
       navigator(LINES[`takeoff${map.number}`] || LINES.takeoff, URGENT);
     },
     // Something the rules say happened.
@@ -119,7 +120,7 @@ export function createRadio(element, speak) {
           break;
         case 'hit': {
           // One line for the damage: about what did it, or else the engine.
-          const about = { ground: LINES.ground, building: LINES.building, flak: LINES.flakhit, missile: LINES.missilehit, mig: LINES.mighit }[e.cause];
+          const about = { ground: LINES.ground, building: LINES.building, flak: LINES.flakhit, missile: LINES.missilehit, mig: LINES.mighit, ownbomb: LINES.ownbomb }[e.cause];
           if (!about || !navigator(about, URGENT)) navigator(LINES.engine, URGENT);
           gunner('hit', 9);
           break;
@@ -137,6 +138,7 @@ export function createRadio(element, speak) {
           navigator(LINES.bail, 5);
           break;
         case 'finish':
+          if (e.rode) break;      // nobody has anything to add to that
           navigator(LINES.finish, 5);
           break;
 
@@ -152,7 +154,7 @@ export function createRadio(element, speak) {
         case 'launch':
           if (e.second) navigator(LINES.another, 2);
           else {
-            navigator(e.kind === 's125' ? LINES.shortpole : LINES.launch, URGENT);
+            navigator({ s125: LINES.shortpole, s200: LINES.longpole }[e.kind] || LINES.launch, URGENT);
             gunner('missile', 9);
           }
           break;
@@ -222,6 +224,7 @@ export function createRadio(element, speak) {
           now = null;
           style = e.style;
           bombardier(SIGHT[style] || (night ? SIGHT.flare : SIGHT.start));
+          if (style === 'chase') later('navigator', LINES.train, 3.5, URGENT);
           break;
         case 'silo':
           bombardier(SIGHT.silo);
@@ -231,15 +234,94 @@ export function createRadio(element, speak) {
           bombardier(SIGHT.pull);
           break;
         case 'release':
-          bombardier(style === 'toss' ? SIGHT.lob : SIGHT.release);
+          bombardier({ toss: SIGHT.lob, chute: SIGHT.drift }[style] || SIGHT.release);
           break;
         case 'bomb-hit':
           // A row goes up all at once: one remark, and one more if it is all of them.
           if (e.again && !e.all) break;
           now = null;
-          bombardier(e.all ? SIGHT.clean : SIGHT.hit);
+          bombardier(e.all ? SIGHT.clean : { chute: SIGHT.blast, chase: SIGHT.wagon }[style] || SIGHT.hit);
           later('pomidorov', POMIDOROV_SILO, 2, URGENT);
           gunner('silo', 14);
+          break;
+        case 'clear':
+          now = null;
+          bombardier(SIGHT.clear);
+          break;
+        case 'clang':
+          now = null;
+          bombardier(SIGHT.clang);
+          break;
+        case 'tunnel':
+          now = null;
+          navigator(LINES.tunnel, URGENT + 1);
+          break;
+
+        // The reactor, and what the bombs think of it.
+        case 'warm':
+          navigator(LINES.warm, 2);
+          gunner('heat', 7);
+          break;
+        case 'hot':
+          navigator(LINES.hot, URGENT);
+          break;
+        case 'ideas':
+          now = null;
+          navigator(LINES.ideas, URGENT + 1);
+          break;
+        case 'cookoff':
+          now = null;
+          navigator(LINES.cookoff, URGENT + 1);
+          break;
+        case 'cooling':
+          navigator(e.by === 'cloud' ? LINES.coolcloud : LINES.coollake, 2);
+          break;
+
+        // The last bomb of the war.
+        case 'finale':
+          waiting = [];
+          now = null;
+          break;
+        case 'jam':
+          navigator(LINES.jam, 5);
+          break;
+        case 'climb':
+          now = null;
+          navigator(LINES.climb, 5);
+          break;
+        case 'kick':
+          if (e.n === 1) {
+            now = null;
+            say('pilot', FINALE.kick, 5);
+          }
+          break;
+        case 'ride':
+          now = null;
+          navigator(LINES.ride, 5);
+          break;
+        case 'halfway':
+          navigator(LINES.wave, 5);
+          break;
+        case 'bonk':
+          say('pilot', FINALE.lone, 2);
+          break;
+        case 'cork':
+          now = null;
+          say('pomidorov', FINALE.cork, 5);
+          break;
+        case 'seeds':
+          now = null;
+          navigator(LINES.seeds, 5);
+          break;
+        case 'truth':
+          now = null;
+          say('bunting', FINALE.truth, 5);
+          later('pomidorov', FINALE.sorry, 3.4, URGENT + 1);
+          break;
+        case 'sneeze':
+          waiting = [];
+          now = null;
+          say('pilot', FINALE.sneeze, 6);
           break;
         case 'bong':
           now = null;

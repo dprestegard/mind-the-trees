@@ -2,7 +2,7 @@
 // which raid is next. Aeroplanes lost are gone for good; crews always
 // parachute, miss one raid and come back. Rules only.
 
-export const RAID_COUNT = 4;       // as far as the war has got
+export const RAID_COUNT = 7;
 
 // Ten aeroplanes for the whole war.
 export const HANGAR = { jammer: 3, hunter: 3, decoy: 2, fighter: 2 };
@@ -15,8 +15,21 @@ export const newCampaign = () => ({
   guests: [],               // roles whose crews are away for the next raid
   silos: 0,
   lost: 0,
+  ride: null,               // how well the last bomb was ridden, 0 to 1
   done: false,
 });
+
+// How it all ends: by how many of the silos you hit, and how many aeroplanes are
+// left in the hangar.
+export const SILOS = RAID_COUNT * 3;
+export const MANY_SILOS = 15;
+export const MANY_HOME = 5;
+export function ending(campaign) {
+  const home = Object.values(campaign.hangar).reduce((a, b) => a + b, 0);
+  const silos = campaign.silos >= MANY_SILOS;
+  const many = home >= MANY_HOME;
+  return { key: silos ? (many ? 'parade' : 'guests') : many ? 'yellow' : 'gardener', silos: campaign.silos, home };
+}
 
 // What can go in the slots for this raid.
 export const available = (campaign, map) => Object.fromEntries(map.roles.map((role) => [role, campaign.hangar[role]]));
@@ -68,7 +81,7 @@ function replacementFor(hangar, nextRoles) {
   return short.sort((a, b) => worth(b) - worth(a))[0];
 }
 
-// After a raid. result: { silos, wingLost: [role] }. nextRoles: what the raid
+// After a raid. result: { silos, wingLost: [role], ride }. nextRoles: what the raid
 // after this one can use. The raid is passed with one silo or more, whether or
 // not you got home; with none you fly it again, short of what you lost.
 export function settle(campaign, result, nextRoles = []) {
@@ -84,6 +97,7 @@ export function settle(campaign, result, nextRoles = []) {
   let replacement = null;
   if (advanced) {
     next.silos += result.silos;
+    if (result.ride !== undefined) next.ride = result.ride;
     next.raid++;
     next.done = next.raid > RAID_COUNT;
     // Only a few arrive: one for every second raid.

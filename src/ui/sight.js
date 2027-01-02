@@ -23,10 +23,10 @@ export function sightCamera(silo, ground, state, aspect, time) {
 // it, where it can be enjoyed.
 export const replaying = (sight) => (sight.result === 'hit' || sight.result === 'bong') && sight.after < AFTER - 0.25;
 
-export function replayCamera(silo, ground, sight, aspect) {
+export function replayCamera(silo, ground, sight, aspect, far = 1) {
   const hit = sight.result === 'hit';
   const near = 1 - (AFTER - sight.after) * 0.025;   // creeping in
-  const pos = [silo.x + 62 * near, ground + (hit ? 34 : 30), silo.z - 84 * near];
+  const pos = [silo.x + 62 * near * far, ground + (hit ? 34 : 30), silo.z - 84 * near * far];
   const d = [silo.x + (hit ? 12 : 0) - pos[0], ground + (hit ? 23 : 6) - pos[1], silo.z - pos[2]];
   const tanV = hit ? 0.46 : 0.26;
   return { pos, ...basis(Math.atan2(d[0], d[2]), Math.asin(d[1] / Math.hypot(...d))), tanV, tanH: tanV * aspect };
@@ -164,12 +164,12 @@ export function createSightView(canvas) {
   }
 
   // Take a frame from the game's canvas, just after it has been drawn.
-  function grab(dt, source, sight) {
+  function grab(dt, source, sight, playing = replaying(sight)) {
     grabWait -= dt;
     // On a run that was flown, the film is what the bomb camera saw.
     const flown = sight.style !== 'sight';
     const falling = !flown && sight.bomb && sight.bomb.t > FALL * 0.45;
-    const after = flown ? replaying(sight) : sight.result && sight.bomb && (replaying(sight) || sight.result === 'miss');
+    const after = flown ? playing : sight.result && sight.bomb && (replaying(sight) || sight.result === 'miss');
     if ((!falling && !after) || grabWait > 0) return;
     grabWait = 0.16;
     let reel = film[film.length - 1];
@@ -193,8 +193,24 @@ export function createSightView(canvas) {
     reel.frames.push(frame);
   }
 
+  // A frame of something else altogether, for the last silo of all.
+  function shoot(dt, source, index, most = 40) {
+    grabWait -= dt;
+    if (grabWait > 0) return;
+    grabWait = 0.5;
+    let reel = film[film.length - 1];
+    if (reel?.silo !== index) film.push(reel = { silo: index, last: true, frames: [] });
+    if (reel.frames.length >= most) return;
+    const frame = document.createElement('canvas');
+    frame.width = 200;
+    frame.height = 150;
+    const h = source.height * 0.8;
+    frame.getContext('2d').drawImage(source, source.width / 2 - h * 0.667, source.height * 0.1, h * 1.333, h, 0, 0, 200, 150);
+    reel.frames.push(frame);
+  }
+
   return {
-    draw, grab, film,
+    draw, grab, film, shoot,
     reset() {
       film.length = 0;
       grabWait = 0;

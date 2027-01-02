@@ -6,11 +6,12 @@
 // The rough one should have to fly some raids again, and still reach an ending.
 
 import { CREWS } from '../src/sim/autopilot.js';
-import { newCampaign, settle, usualWing } from '../src/sim/campaign.js';
+import { ending, newCampaign, RAID_COUNT, settle, usualWing } from '../src/sim/campaign.js';
 import { RAIDS } from '../src/world/raids.js';
+import { serve, spread } from './pool.mjs';
 import { fly } from './raid.mjs';
 
-const PATIENCE = 14;       // sorties before a war counts as never ending
+const PATIENCE = 24;       // sorties before a war counts as never ending
 
 export function war(crewName, seed = 1) {
   let campaign = newCampaign();
@@ -36,36 +37,49 @@ function tell({ campaign, sorties, left }) {
     console.log(`  raid ${raid} ${route.padEnd(13)} ${run.phase === 'done' ? 'home' : 'down'} | silos ${run.silos} | engines ${run.engines} | `
       + `lost ${report.lost.join(', ') || 'nobody'}${report.replacement ? ` | new ${report.replacement}` : ''}`);
   }
-  console.log(`  ${campaign.done ? 'finished' : 'gave up'} after ${campaign.sorties} sorties, ${left} wing aircraft left`);
+  console.log(`  ${campaign.done ? `finished (${ending(campaign).key}, ${campaign.silos} silos)` : 'gave up'} after ${campaign.sorties} sorties, ${left} wing aircraft left`);
 }
 
-function checks() {
-  const seeds = Number(process.env.SEEDS || 32);
+async function checks() {
+  const most = Number(process.env.SEEDS || 32);
+  const few = Math.ceil(most / 3);
   let failed = false;
   const wrong = (why) => {
     console.error(`FAIL: ${why}`);
     failed = true;
   };
-  for (const crew of ['steady', 'rough']) {
-    const wars = [];
-    for (let seed = 1; seed <= seeds; seed++) wars.push(war(crew, seed));
+  const reached = new Set();
+  const list = [['steady', most], ['rough', most], ['butterfingers', few], ['hopeless', few]];
+  const fought = await spread(import.meta.url, list.flatMap(([crew, seeds]) => Array.from({ length: seeds }, (_, i) => [crew, i + 1])));
+  // The last two fly well enough and bomb badly, to see the other two endings.
+  for (const [crew, seeds] of list) {
+    const wars = fought.splice(0, seeds);
     const done = wars.filter((w) => w.campaign.done).length;
     const mean = (f) => (wars.reduce((a, w) => a + f(w), 0) / wars.length).toFixed(1);
-    const again = [1, 2, 3, 4].map((r) => mean((w) => w.sorties.filter((s) => s.raid === r && !s.report.advanced).length));
-    console.log(`${crew.padEnd(7)} finished ${done}/${seeds} | sorties ${mean((w) => w.campaign.sorties)} | `
-      + `wing lost ${mean((w) => w.campaign.lost)}, left ${mean((w) => w.left)} | flown again, raids 1-4: ${again.join(' ')}`);
+    const again = RAIDS.map(({ number: r }) => mean((w) => w.sorties.filter((s) => s.raid === r && !s.report.advanced).length));
+    const keys = wars.map((w) => ending(w.campaign).key);
+    for (const key of keys) reached.add(key);
+    console.log(`${crew.padEnd(13)} finished ${done}/${seeds} | sorties ${mean((w) => w.campaign.sorties)} | `
+      + `wing lost ${mean((w) => w.campaign.lost)}, left ${mean((w) => w.left)} | flown again, raids 1-7: ${again.join(' ')} | ${[...new Set(keys)].map((k) => `${k} ${keys.filter((v) => v === k).length}`).join(', ')}`);
     if (done < seeds) wrong(`the ${crew} crew should reach an ending every time.`);
     const lost = wars.reduce((a, w) => a + w.campaign.lost, 0) / wars.length;
     if (crew === 'steady') {
-      if (wars.reduce((a, w) => a + w.campaign.sorties, 0) / wars.length > 4.5) wrong('the steady crew should rarely fly a raid twice.');
+      if (wars.reduce((a, w) => a + w.campaign.sorties, 0) / wars.length > 7.6) wrong('the steady crew should rarely fly a raid twice.');
       if (lost < 1) wrong('the war should cost even the steady crew something.');
-    } else if (Number(again[3]) <= 0) wrong('the rough crew should lose some of raid 4.');
+    } else if (crew === 'rough' && Number(again[3]) <= 0) wrong('the rough crew should lose some of raid 4.');
   }
+  if (reached.size < 4) wrong(`every ending should be reached by somebody: only saw ${[...reached].join(', ')}.`);
   if (failed) process.exit(1);
 }
 
-if (process.argv[1]?.endsWith('campaign.mjs')) {
+// What comes back from a thread leaves out the flying and keeps what is counted.
+const brief = (...job) => {
+  const { campaign, sorties, left } = war(...job);
+  return { campaign, left, sorties: sorties.map(({ raid, report }) => ({ raid, report })) };
+};
+
+if (!serve(import.meta.url, brief) && process.argv[1]?.endsWith('campaign.mjs')) {
   const [crew, ...rest] = process.argv.slice(2);
   if (crew && CREWS[crew]) tell(war(crew, Number(rest.find((a) => a !== '-v') || 1)));
-  else checks();
+  else await checks();
 }

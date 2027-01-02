@@ -9,6 +9,7 @@ import { renderTheme, THEMES } from '../src/audio/score.js';
 import { LOOPS, render, renderLoop, SOUNDS, TARGETS } from '../src/audio/sounds.js';
 import { CAST, mumble } from '../src/audio/speech.js';
 import * as chatter from '../src/text/chatter.js';
+import { ENDINGS } from '../src/text/ending.js';
 
 const TOLERANCE = 2;
 const PEAK = 0.9;
@@ -42,7 +43,7 @@ for (const [name, s] of Object.entries(SOUNDS)) {
 }
 
 // Explosions of each kind need four versions or more.
-for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast']) {
+for (const name of ['flakburst', 'airburst', 'groundburst', 'silo', 'farblast', 'bigblast']) {
   if (SOUNDS[name].variants < 4) faults.push(`${name}: fewer than four versions`);
 }
 
@@ -56,9 +57,12 @@ const lines = [
   ...chatter.MIND.map((t, i) => ['navigator', t, i]),
   ...lists(chatter.LATE).map((t) => ['gunner', t]),
   ...lists(chatter.SIGHT).map((t) => ['bombardier', t]),
-  ...[...chatter.POMIDOROV, ...chatter.POMIDOROV_WALTZ, ...chatter.POMIDOROV_SILO].map((t) => ['pomidorov', t]),
+  ...[...chatter.POMIDOROV, ...chatter.POMIDOROV_WALTZ, ...chatter.POMIDOROV_SILO, ...chatter.POMIDOROV_HOME, ...chatter.POMIDOROV_TRAIN,
+    ...chatter.POMIDOROV_GLOW].map((t) => ['pomidorov', t]),
   ...Object.entries(chatter.WING).flatMap(([who, list]) => list.map((t) => [who === 'ready' || who === 'standby' ? 'jammer' : who, t])),
   ...Object.keys(chatter.CALLS).flatMap((kind) => chatter.callLines(kind === 'several' ? ['flak', 's75'] : [kind], 'right').map((t) => ['navigator', t])),
+  ...Object.values(chatter.FINALE).flat().map((t) => ['pilot', t]),
+  ...Object.values(ENDINGS).flatMap((e) => e.cards.map((c) => [c.who, c.line])),
   ...Object.keys(CAST).map((who) => [who, 'Testing, testing. One, two.']),
 ];
 let voices = 0;

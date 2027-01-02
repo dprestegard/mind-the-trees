@@ -13,6 +13,7 @@ import { WARNING } from '../src/sim/defences.js';
 import { createRaid } from '../src/sim/raid.js';
 import { RAIDS } from '../src/world/raids.js';
 import { makeWorld } from '../src/world/world.js';
+import { serve, spread } from './pool.mjs';
 
 const worlds = new Map();
 const worldOf = (number) => {
@@ -59,8 +60,11 @@ export function fly(crewName, number, routeName, { seed = 1, verbose = false, pl
   };
 }
 
-function checks() {
-  const seeds = Number(process.env.SEEDS || 6);
+const TESTED = ['steady', 'careful', 'decent', 'clumsy', 'tourist'];
+const several = (crew, number, route, seeds) => Array.from({ length: seeds }, (_, i) => fly(crew, number, route, { seed: i + 1 }));
+
+async function checks() {
+  const seeds = Number(process.env.SEEDS || 16);
   const only = Number(process.env.RAID || 0);
   let failed = false;
   const wrong = (why) => {
@@ -68,16 +72,17 @@ function checks() {
     failed = true;
   };
 
-  for (const map of RAIDS) {
-    if (only && map.number !== only) continue;
+  const maps = RAIDS.filter((map) => !only || map.number === only);
+  const jobs = maps.flatMap((map) => TESTED.flatMap((crew) => Object.keys(map.routes).map((route) => [crew, map.number, route, seeds])));
+  const flights = await spread(import.meta.url, jobs);
+  for (const map of maps) {
     console.log(`Raid ${map.number}, ${map.name}`);
-    for (const crew of ['steady', 'careful', 'decent', 'clumsy', 'tourist']) {
+    for (const crew of TESTED) {
       let won = 0;
       let hurt = 0;
       let flown = 0;
       for (const route of Object.keys(map.routes)) {
-        const runs = [];
-        for (let seed = 1; seed <= seeds; seed++) runs.push(fly(crew, map.number, route, { seed }));
+        const runs = flights.shift();
         const n = runs.length;
         const mean = (f) => (runs.reduce((a, r) => a + f(r), 0) / n).toFixed(1);
         const w = runs.filter((r) => r.phase === 'done' && r.silos > 0).length;
@@ -92,7 +97,7 @@ function checks() {
         hurt += runs.reduce((a, r) => a + r.engines, 0);
       }
       if (crew === 'decent') {
-        const [least, most] = [[0.5, 2], [1, 2.7], [1.2, 3.2], [1.5, 3.7]][map.number - 1];
+        const [least, most] = [[0.5, 2], [1, 2.7], [1.2, 3.2], [1.5, 3.7], [1.5, 5], [1.5, 4], [0.7, 3]][map.number - 1];
         if (hurt / flown < least || hurt / flown > most) wrong(`a good crew should lose ${least} to ${most} engines on raid ${map.number}, not ${(hurt / flown).toFixed(1)}.`);
         if (won < flown * 0.7) wrong(`a good crew should mostly win raid ${map.number}.`);
       }
@@ -103,7 +108,7 @@ function checks() {
   if (failed) process.exit(1);
 }
 
-if (process.argv[1]?.endsWith('raid.mjs')) {
+if (!serve(import.meta.url, several) && process.argv[1]?.endsWith('raid.mjs')) {
   const args = process.argv.slice(2).filter((a) => a !== '-v');
   if (args.length) {
     const [crew, route, number = '2'] = args;
@@ -112,5 +117,5 @@ if (process.argv[1]?.endsWith('raid.mjs')) {
     console.log(r.log.join('\n'));
     delete r.log;
     console.log(r);
-  } else checks();
+  } else await checks();
 }

@@ -79,7 +79,7 @@ export function createWarRoom(root, { click, fly }) {
       }
     }
     for (const r of map.radars) ring(r, '#2b4a8c', '#3d6ac218', [6, 4]);
-    for (const s of map.sams) if (s.known) ring(s, '#a8261a', '#c8382a22', s.type === 's125' ? [9, 3] : []);
+    for (const s of map.sams) if (s.known) ring(s, '#a8261a', '#c8382a22', { s125: [9, 3], s200: [16, 4] }[s.type] || []);
     for (const f of map.flak) if (f.known) ring(f, '#b4621a', '#e8892a38', [2, 3]);
     for (const lamp of map.lights || []) if (lamp.known) ring(lamp, '#f2e27a', '#f2e27a14', [1, 4]);
     for (const r of map.radars) {
@@ -95,7 +95,7 @@ export function createWarRoom(root, { click, fly }) {
         g.lineTo(px(s.z) + 5, py(s.x) + 4);
         g.lineTo(px(s.z) - 5, py(s.x) + 4);
         g.fill();
-        tag(s.type === 's125' ? 'S-125' : 'S-75', px(s.z), py(s.x) - 9, '#ffd0c8');
+        tag({ s125: 'S-125', s200: 'S-200' }[s.type] || 'S-75', px(s.z), py(s.x) - 9, '#ffd0c8');
       } else tag('?', px(s.z + 200), py(s.x - 150) + 7, '#ffd0c8', 26);
     }
     for (const f of map.flak) {
@@ -173,12 +173,12 @@ export function createWarRoom(root, { click, fly }) {
     const list = [
       count(sams.size, 'telegraph pole', 'telegraph poles'),
       count(guns.size, 'gun', 'guns').toLowerCase(),
-      ...(map.lights ? [count(lamps.size, 'searchlight', 'searchlights').toLowerCase()] : []),
+      ...(map.lights?.length ? [count(lamps.size, 'searchlight', 'searchlights').toLowerCase()] : []),
     ];
     const last = list.pop();
     // The height at which each sees you, cruising and flat out.
     const feet = (floor, pace) => Math.round((radarFloor(floor, pace) * FEET) / 5) * 5;
-    const low = map.sams.some((s) => s.type === 's125') ? ` The short ones see down to ${feet(SAM.s125.unseen, 0.5)} feet, ${feet(SAM.s125.unseen, 1)} if we hurry.` : '';
+    const low = map.sams.some((s) => s.type === 's125') ? ` The short ones see down to ${feet(SAM.s125.unseen, 0.5)} feet, ${feet(SAM.s125.unseen, 1)} if we hurry.` : map.sams.some((s) => s.type === 's200') ? ` The long ones see down to ${feet(SAM.s200.unseen, 0.5)} feet.` : '';
     return `Navigator: "Higher than ${feet(UNSEEN_BELOW, 0.5)} feet over the trees, ${feet(UNSEEN_BELOW, 1)} if we hurry, somebody can see us for ${share}% of the way. ${list.join(', ')} and ${last} that we know of.${low}"`;
   }
 
@@ -274,8 +274,12 @@ export function createWarRoom(root, { click, fly }) {
     const { map } = world;
     heading.textContent = `War room. Raid ${map.number}, ${map.name}: drag the four yellow points`;
     const things = ['Blue: border radar.', 'Orange: guns.'];
-    if (map.sams.length) things.unshift(`Red rings: telegraph poles${map.sams.some((s) => s.type === 's125') ? ' (broken rings are the short ones)' : ''}.`);
-    if (map.lights) things.push('Yellow: searchlights. White: mist.');
+    const has = (type) => map.sams.some((s) => s.type === type);
+    const which = [has('s125') && 'short dashes are the short ones', has('s200') && 'long dashes are the long ones'].filter(Boolean);
+    if (map.sams.length) things.unshift(`Red rings: telegraph poles${which.length ? ` (${which.join(', ')})` : ''}.`);
+    if (map.clouds?.length && !map.lights?.length) things.push('White: cloud. Cloud and lakes cool the reactor.');
+    if (map.rail) things.push('The silos are on the railway.');
+    if (map.lights?.length) things.push('Yellow: searchlights. White: mist.');
     legend.textContent = `${things.join(' ')} A question mark is somewhere we have only heard about. Hills hide you.`;
     canvas.width = Math.round((Z1 - Z0) * SCALE);
     canvas.height = Math.round(HALF * 2 * SCALE);

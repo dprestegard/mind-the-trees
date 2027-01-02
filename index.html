@@ -45,7 +45,7 @@ button.go{background:var(--red);color:#fff;font-size:32px}
 #progress{flex:1;max-width:420px;margin:0 auto;height:6px;background:#0007;border-radius:3px;position:relative}
 #progress i{position:absolute;top:-5px;width:8px;height:16px;margin-left:-4px;background:var(--cream);border-radius:2px}
 #progress u{position:absolute;top:-4px;width:3px;height:14px;margin-left:-1px;background:#e8892a;text-decoration:none}
-#progress u[data-kind=s75],#progress u[data-kind=s125]{background:#ff4a38}
+#progress u[data-kind=s75],#progress u[data-kind=s200],#progress u[data-kind=s125]{background:#ff4a38}
 #progress u[data-kind=light]{background:#f8ee8a}
 #progress u[data-kind=unknown]{background:#b4b4b4}
 #progress u.down{opacity:.25}
@@ -61,6 +61,14 @@ button.go{background:var(--red);color:#fff;font-size:32px}
 @keyframes blink{to{visibility:hidden}}
 #lockbar{position:absolute;left:50%;top:calc(12% + 46px);width:220px;margin-left:-110px;height:8px;background:#0009;border-radius:3px;overflow:hidden}
 #lockbar i{display:block;height:100%;background:#ff5a42}
+#heat{right:14px;bottom:150px;display:flex;gap:10px;align-items:flex-end;font-size:19px;text-align:right}
+#heat i{position:relative;display:block;width:14px;height:84px;background:linear-gradient(#c8382a 20%,#0008 20%);border-radius:3px;overflow:hidden}
+#heat i b{position:absolute;left:0;right:0;bottom:0;background:#9df0a4}
+#heat[data-hot="1"] i b{background:#f2a43a}
+#heat[data-hot="2"] i b{background:#fff}
+#heat[data-hot="1"] span{color:var(--amber)}
+#heat[data-hot="2"] span{color:#ff7a62}
+#heat small{display:block;font-size:16px;opacity:.85}
 #threats i{position:absolute;width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:30px solid #ff5a42;filter:drop-shadow(0 2px 0 #000a)}
 #threats i.mig{border-bottom-color:var(--amber)}
 #wing{position:absolute;left:14px;top:40px;display:grid;gap:4px}
@@ -87,6 +95,7 @@ body.running #hud>:not(#stick){display:none}
 #radio[data-who=pomidorov] b{color:#ff7a62}
 #radio[data-who=bombardier]{border-color:#7fb6e8}
 #radio[data-who=bombardier] b{color:#a8d4ff}
+#radio[data-who=bunting]{border-color:#9db07c}
 @media(min-width:900px){#radio{bottom:22px}}
 body.sighting #radio{bottom:auto;top:10px}
 
@@ -112,9 +121,9 @@ dl.results dd{font:400 20px var(--big);text-align:right}
 #postcard p{font:400 21px/1.15 var(--big);margin-bottom:4px}
 #postcard small{opacity:.7}
 
-#briefing{position:fixed;inset:0;background:#0b0c08;display:grid;place-items:center}
-#briefing canvas{width:min(100vw,177.78vh);aspect-ratio:16/9;image-rendering:pixelated;display:block}
-#briefing button{position:absolute;right:16px;top:14px;font-size:20px;padding:6px 14px;z-index:6}
+#briefing,#ending{position:fixed;inset:0;background:#0b0c08;display:grid;place-items:center}
+#briefing canvas,#ending canvas{width:min(100vw,177.78vh);aspect-ratio:16/9;image-rendering:pixelated;display:block}
+#briefing button,#ending button{position:absolute;right:16px;top:14px;font-size:20px;padding:6px 14px;z-index:6}
 
 #warroom{position:fixed;inset:0;background:#20261a;overflow:auto;padding:clamp(10px,2vw,24px)}
 #warroom .sheet{max-width:1280px;margin:0 auto;display:grid;gap:12px}
@@ -164,6 +173,7 @@ legend{font:400 22px var(--big);color:var(--amber);padding-right:8px}
     <div id="tape"><i></i></div>
     <div><small id="zone">NOBODY LOOKING</small><strong id="alt">0</strong><small id="datum">feet</small><small id="floor"></small></div>
   </div>
+  <div class="plate" id="heat" hidden><div><span>REACTOR</span><small></small></div><i><b></b></i></div>
   <div class="plate" id="engine-plate">
     <div><span id="speed">0</span> knots</div>
     <div id="throttle"><i></i></div>
@@ -198,6 +208,11 @@ legend{font:400 22px var(--big);color:var(--amber);padding-right:8px}
     <button type="button" data-raid="2">2</button>
     <button type="button" data-raid="3">3</button>
     <button type="button" data-raid="4">4</button>
+    <button type="button" data-raid="5">5</button>
+    <button type="button" data-raid="6">6</button>
+    <button type="button" data-raid="7">7</button>
+    <button type="button" id="last-bomb">Last bomb</button>
+    <button type="button" id="endings">Endings</button>
     <button type="button" id="own-war" hidden>Back to your war</button>
   </div>
   <div id="title-options"><div id="options" hidden></div></div>
@@ -206,6 +221,11 @@ legend{font:400 22px var(--big);color:var(--amber);padding-right:8px}
 <section id="briefing" hidden>
   <canvas aria-label="General Bunting and his slide projector"></canvas>
   <button type="button">Skip the briefing</button>
+</section>
+
+<section id="ending" hidden>
+  <canvas aria-label="How the war ended"></canvas>
+  <button type="button">Next</button>
 </section>
 
 <section id="warroom" hidden><div class="sheet">

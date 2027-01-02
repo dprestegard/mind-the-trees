@@ -9,8 +9,12 @@ const VERDICT = { hit: 'Pop', bong: 'Bong', miss: 'Hole', passed: 'Waved at' };
 
 export function medalFor(r) {
   const low = r.stats.low / Math.max(1, r.stats.flown);
+  // Whoever rode the last one down gets something for that, whatever else they did.
+  if (r.ride !== undefined) return r.ride > 0.95 ? MEDALS.ride : r.ride > 0.6 ? MEDALS.rodeo : MEDALS.goosed;
   if (!r.home) return MEDALS.attendance;
   if (r.silos === 3 && r.stats.engines === 0) return MEDALS.perfect;
+  if (r.silos === 3 && r.raid === 6) return MEDALS.train;
+  if (r.silos === 3 && r.raid === 5) return MEDALS.upwind;
   if (r.results.filter((x) => x === 'bong').length >= 2) return MEDALS.bong;
   if (r.stats.high / Math.max(1, r.stats.flown) > 0.3) return MEDALS.altitude;
   if (r.silos === 0) return MEDALS.tourism;
@@ -29,7 +33,7 @@ function ledger({ report, campaign }) {
   const lines = [];
   if (report.returned.length) lines.push(`Back from Pomidorov's, rather heavier: ${and(report.returned.map(crew))}.`);
   if (campaign.done) {
-    lines.push(`That is as far as the war has got: ${campaign.silos} silos popped in ${campaign.sorties} raids, ${campaign.lost} aircraft lost.`);
+    lines.push(`That is the end of it: ${campaign.silos} silos popped in ${campaign.sorties} raids, ${campaign.lost} aircraft lost.`);
   } else if (report.advanced) {
     if (report.replacement) lines.push(REPLACEMENTS[report.replacement]);
     lines.push(`On to raid ${campaign.raid}.`);
@@ -60,8 +64,8 @@ export function createDebrief(root) {
       ['Treetops brushed', result.stats.brushes],
       ['Wing aircraft lost', result.wingLost.length ? result.wingLost.map((r) => ROLES[r].name).join(', ') : 'None'],
     ];
-    $('#over-title').textContent = war.campaign.done ? 'That is the lot, for now'
-      : !result.home ? 'Everybody out' : result.silos ? 'Home, and they know it' : 'Home, more or less';
+    $('#over-title').textContent = war.campaign.done ? 'The last one'
+      : result.ride !== undefined ? 'Home, by another route' : !result.home ? 'Everybody out' : result.silos ? 'Home, and they know it' : 'Home, more or less';
     $('#over-rows').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     const [name, why] = medalFor(result);
     $('#medal').textContent = name;
@@ -99,7 +103,7 @@ export function createDebrief(root) {
     for (let k = 0; k < 7; k++) g.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 1, Math.random() < 0.15 ? 26 : 2);
     g.font = "18px 'Jersey 15', sans-serif";
     g.fillStyle = '#f4ead0';
-    g.fillText(reel.row ? 'THE ROW' : `SILO ${reel.silo + 1}`, 8, canvas.height - 8);
+    g.fillText(reel.last ? 'THE LAST ONE' : reel.row ? 'THE ROW' : `SILO ${reel.silo + 1}`, 8, canvas.height - 8);
   }
 
   return { show, step };

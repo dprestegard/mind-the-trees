@@ -65,7 +65,7 @@ export function createStripMap(canvas, world) {
     }
     for (const m of d.sams) {
       if (m.lock > 0 || d.missiles.some((v) => v.site === m.id)) found.add(m.id);
-      if (m.down <= 0 && (m.known || found.has(m.id))) ring(m, '#a8261a', m.lock > 0 ? '#ff3a2a55' : '#c8382a26', m.type === 's125' ? [8, 3] : []);
+      if (m.down <= 0 && (m.known || found.has(m.id))) ring(m, '#a8261a', m.lock > 0 ? '#ff3a2a55' : '#c8382a26', { s125: [8, 3], s200: [14, 4] }[m.type] || []);
     }
     for (const f of d.flak) {
       if (f.engaged) found.add(f.id);

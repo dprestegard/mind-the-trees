@@ -14,6 +14,8 @@ export const CAST = {
   decoy: { pitch: 232, sway: 0.24, syllable: 0.11, mouth: [580, 1900], radio: 3000 },
   bunting: { pitch: 118, sway: 0.18, syllable: 0.12, mouth: [560, 1000], radio: 4200 },
   fighter: { pitch: 126, sway: 0.3, syllable: 0.074, mouth: [720, 1400], radio: 3600 },
+  // You, for once.
+  pilot: { pitch: 142, sway: 0.32, syllable: 0.09, mouth: [620, 1300], radio: 4000 },
   duster: { pitch: 188, sway: 0.38, syllable: 0.16, mouth: [500, 1300], radio: 1900 },
 };
 

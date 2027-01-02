@@ -5,6 +5,8 @@ import { clamp, rng } from '../world/noise.js';
 import { MIG_CLOSE } from './defences.js';
 import { AIM, RUNS } from './attack.js';
 import { pathAt } from './flight.js';
+import { CHASE } from './chase.js';
+import { rideStick } from './finale.js';
 import { HIT_RADIUS } from './sight.js';
 
 // margin: metres it tries to keep above whatever is coming; lag: reaction time.
@@ -29,18 +31,18 @@ function stickFor(craft, angle) {
 }
 
 // The highest thing under a swath as wide as the wings, at (x, z).
-function roofAt(world, x, z, yaw) {
+function roofAt(world, x, z, yaw, half = 21.5) {
   let top = world.terrain.groundAt(x, z);
   const rx = Math.cos(yaw);
   const rz = -Math.sin(yaw);
-  for (const off of [-18, -9, 9, 18]) top = Math.max(top, world.terrain.groundAt(x + rx * off, z + rz * off));
+  for (const off of [-half * 0.84, -half * 0.42, half * 0.42, half * 0.84]) top = Math.max(top, world.terrain.groundAt(x + rx * off, z + rz * off));
   const see = (tx, tz, roof, r) => {
     const across = Math.abs((tx - x) * rx + (tz - z) * rz);
     const ahead = Math.abs((tx - x) * -rz + (tz - z) * rx);
-    if (across < 22 + r && ahead < 14 + r) top = Math.max(top, roof);
+    if (across < half + 0.5 + r && ahead < 14 + r) top = Math.max(top, roof);
   };
-  world.treesAround(x, z, 30, (t) => !t.gone && see(t.x, t.z, t.y + t.h, t.r));
-  world.solidsAround(x, z, 30, (s) => !s.soft && !s.gone && see(s.x, s.z, s.y + s.h, s.r));
+  world.treesAround(x, z, half + 9, (t) => !t.gone && see(t.x, t.z, t.y + t.h, t.r));
+  world.solidsAround(x, z, half + 9, (s) => !s.soft && !s.gone && see(s.x, s.z, s.y + s.h, s.r));
   return top;
 }
 
@@ -57,7 +59,7 @@ export function createPilot(world, craft, pilot, seed = 1) {
     let slope = -1;
     for (let t = from; t <= to; t += step) {
       const d = s.v * t;
-      const need = roofAt(world, s.x + Math.sin(yaw) * d, s.z + Math.cos(yaw) * d, yaw) + pilot.margin + craft.clearance;
+      const need = roofAt(world, s.x + Math.sin(yaw) * d, s.z + Math.cos(yaw) * d, yaw, Math.max(21.5, craft.span)) + pilot.margin + craft.clearance;
       slope = Math.max(slope, (need - s.y) / d);
     }
     return slope;
@@ -109,13 +111,22 @@ export function createPilot(world, craft, pilot, seed = 1) {
 // remembers, carried by the caller from one call to the next.
 export function runStick(run, s, terrain, held = {}, dt = 1 / 60) {
   const a = run.state;
-  const rule = RUNS[a.style];
   const c = run.cue();
+  if (a.style === 'chase') return chaseStick(run, held, dt);
+  const rule = RUNS[a.style];
+  // Hot: as chute and string, with a foot on the throttle. Fast to begin with,
+  // then off in time for the ring to settle.
+  if (a.style === 'hot') {
+    if (a.t < 0.05) held.x = 0;
+    held.x = clamp((held.x || 0) + (c.aim / AIM) * Math.min(1, dt * 6), -1, 1);
+    const cool = a.heat.heat > 0.52 && c.along < 3600;
+    return { x: held.x, y: 0, throttle: cool ? -1 : s.pace < 0.55 ? 1 : 0 };
+  }
   // Aimed: move the mouse until the ring is over it, and haul when shouted at.
   if (a.aimed) {
     if (a.t < 0.05) held.x = 0;
     held.x = clamp((held.x || 0) + (c.across / AIM) * Math.min(1, dt * 6), -1, 1);
-    return { x: held.x, y: a.called ? 1 : 0 };
+    return { x: held.x, y: a.called || (a.style === 'chute' && a.released) ? 1 : 0 };
   }
   const at = a.target;
   const turn = Math.atan2(at.x - s.x, at.z - s.z) - s.yaw;
@@ -125,6 +136,17 @@ export function runStick(run, s, terrain, held = {}, dt = 1 / 60) {
   const ground = terrain.groundAt(s.x + Math.sin(s.yaw) * s.v, s.z + Math.cos(s.yaw) * s.v);
   const low = ground + rule.height - (s.y - 3);
   return { x, y: clamp(low / 30 - s.pitch * 2.5, -0.6, 0.8) };
+}
+
+// The ring to the wagon that is open, no quicker than a hand would.
+function chaseStick(run, held, dt) {
+  const a = run.state;
+  const c = run.cue();
+  if (a.t < 0.05 || held.y === undefined) Object.assign(held, { x: 0, y: 0 });
+  const k = Math.min(1, dt * 5);
+  if (c.open) held.y = clamp(held.y + (c.dist / CHASE.aim) * k, -1, 1);
+  held.x = clamp(held.x + (c.across / CHASE.side) * k, -1, 1);
+  return { x: held.x, y: held.y };
 }
 
 // ---- flying a whole raid ----
@@ -138,6 +160,9 @@ export const CREWS = {
   rough: { flying: PILOTS.rough, breakAt: 1.1, hide: false, orders: true, weave: false, sight: 'fair', notice: 0.5 },
   // A good player: weaves, hides and breaks on time, and misses one thing in four.
   decent: { flying: { ...PILOTS.rough, margin: 11, lag: 0.15, look: 2.8 }, breakAt: 1.5, hide: true, orders: true, weave: true, sight: 'fair', notice: 0.75 },
+  // Fly like the steady and the rough, and bomb like a person throwing hats.
+  butterfingers: { flying: PILOTS.steady, breakAt: 1.7, hide: true, orders: true, weave: true, sight: 'shaky', hits: 0.4 },
+  hopeless: { flying: PILOTS.rough, breakAt: 1.1, hide: false, orders: true, weave: false, sight: 'shaky', hits: 0.4, notice: 0.5 },
   // Flies well enough and ignores the war altogether.
   tourist: { flying: PILOTS.steady, breakAt: 0, hide: false, orders: false, weave: false, sight: 'good' },
 };
@@ -159,6 +184,13 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
     return seen.get(id);
   };
 
+  // For a shaky bombardier: is this one going to be any good?
+  const sure = (a) => {
+    const id = `silo ${a.index}`;
+    if (!seen.has(id)) seen.set(id, R() < crew.hits);
+    return seen.get(id);
+  };
+
   return function fly(dt) {
     t += dt;
     const st = raid.state;
@@ -168,15 +200,22 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       const a = st.sight;
       if (a.result) return out;
       Object.assign(out, runStick(raid.sight, st.flight, world.terrain, held, dt));
-      if (a.released) return out;
+      if (a.style === 'chute' && a.released && crew.sight === 'poor') out.y = 0;
+      if (a.released && a.style !== 'chase' && a.style !== 'hot') return out;
       const c = raid.sight.cue();
       steadyCue = c.now ? steadyCue + dt : 0;
       if (crew.sight === 'good') out.release = c.now;
       else if (crew.sight === 'fair') out.release = steadyCue > 0.2;
+      else if (crew.sight === 'shaky') out.release = sure(a) ? c.now : a.t > 2 && !c.now && Math.abs(c.dist) < 280;
       else {
         // Presses when it looks about right, which it is not.
         out.release = c.dist < ((seed * 137) % 400) - 160;
       }
+      return out;
+    }
+
+    if (st.phase === 'finale') {
+      Object.assign(out, rideStick(raid.finale, crew.sight));
       return out;
     }
 
@@ -190,6 +229,7 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
       const off = Math.hypot(a.x, a.z);
       const { now } = raid.sight.cue();
       if (crew.sight === 'good') out.release = off < HIT_RADIUS * 0.75 && now;
+      else if (crew.sight === 'shaky') out.release = sure(a) ? off < HIT_RADIUS * 0.75 && now : a.t > 2 && off > HIT_RADIUS * 1.1;
       else if (crew.sight === 'fair') out.release = off < HIT_RADIUS * 0.85 && (now || a.t > 10);
       else {
         releaseWait += dt;
@@ -238,7 +278,13 @@ export function createRaidPilot(raid, world, crew, seed = 1) {
     }
     if (crew.weave && d.flak.some((g) => g.engaged)) out.x = clamp(out.x + Math.sin(t * 2.1) * 0.75, -1, 1);
     // Fast is safe, for those who can manage it.
-    if (crew.orders && s.throttle < 0.8) out.throttle = 1;
+    if (st.heat) {
+      // Unless the bombs mind. The tourist has not been told about that.
+      const most = st.heat.cooling ? 0.9 : crew.orders ? 0.68 : 0.8;
+      if (crew.orders && st.heat.heat > 0.86) out.throttle = -1;
+      else if (s.throttle < most - 0.04) out.throttle = 1;
+      else if (s.throttle > most + 0.04) out.throttle = -1;
+    } else if (crew.orders && s.throttle < 0.8) out.throttle = 1;
 
     if (crew.orders) {
       const slots = st.wing.slots;
