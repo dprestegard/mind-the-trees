@@ -15,7 +15,7 @@ export const RAID1 = {
   outStart: 14200,
   finish: 19000,
   corridor: 420,
-  fierce: 1.0,
+  fierce: 0.6,
 
   waypoints: [
     { x: 0, z: 2600, zMin: 2000, zMax: 3400 },

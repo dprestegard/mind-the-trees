@@ -14,16 +14,35 @@ const FAST = 0.72;
 // pace: 0 as slow as she goes, 1 flat out.
 export const radarFloor = (floor, pace) => (pace === undefined ? floor : floor * mix(SLOW, FAST, pace));
 const FLAK_CEILING = 450;
-const CHEER = 8;                   // seconds a gun crew celebrates a hit
-const LAG = 0.55;                  // seconds the operator is behind you
-const COMMITTED = 1;               // seconds before arrival at which it stops steering
+const CHEER = 14;                  // seconds a gun crew celebrates a hit: one engine a visit, mostly
+
+// The gunners go by where you have been heading on the whole, so they see through a
+// wiggle, and they lead a curve. Wriggling still spreads their shells, no more.
+export const FLAK = {
+  watch: 2, curve: 6,              // seconds over which they judge your heading, and your turn
+  turn: 0.14, pitch: 0.3,          // radians a second away from that which puts them off
+  settle: 2.5,                     // seconds of predictable flying to get their eye in
+  tight: 20, loose: 35,            // metres of scatter, with their eye in and without
+  fuse: 0.9, speed: 1000,          // seconds a shell takes at least, and metres a second after that
+  kill: 20, near: 55,
+};
+
+// The men at the screens. They remember you between glimpses, and a missile on its
+// way hangs on for a while after you drop out of sight.
+export const CREW = {
+  lag: 0.47,                       // seconds the operator is behind you
+  committed: 0.95,                 // seconds before arrival at which it stops steering
+  hold: 3, fade: 0.25,             // seconds a lock keeps once you are gone, then how fast it goes
+  blind: 1.3,                      // seconds out of sight before a missile gives up
+  salvo: 2, gap: 2.4,              // missiles at a time, unless the map says, and seconds between them
+};
 
 // min: too close and it cannot be launched. lock and reload: before and after
 // the country is awake. turn: m/s², the most it can pull.
 export const SAM = {
-  s75: { unseen: UNSEEN_BELOW, min: 800, lock: [4.6, 3.2], reload: [11, 9], start: 90, boost: 140, top: 420, turn: 120, kill: 34, near: 90 },
+  s75: { unseen: UNSEEN_BELOW, min: 800, lock: [3.6, 2.6], reload: [11, 9], start: 90, boost: 140, top: 420, turn: 200, kill: 34, near: 90 },
   // Short, quick, and it can see into the hedges.
-  s125: { unseen: 9, min: 650, lock: [3.8, 2.8], reload: [12, 10], start: 80, boost: 125, top: 340, turn: 165, kill: 26, near: 70 },
+  s125: { unseen: 9, min: 650, lock: [3.2, 2.4], reload: [12, 10], start: 65, boost: 85, top: 340, turn: 260, kill: 34, near: 80 },
 };
 
 export const CONE = 0.075;         // half the angle of a searchlight beam, radians
@@ -33,12 +52,29 @@ export const CLOUD_TOP = 75;       // banks of mist reach this far off the groun
 export const MIG_FLOOR = 28;       // over the ground: MiGs look with their eyes, and stay above this
 export const MIG_CLOSE = 4.5;      // seconds from arriving behind you to opening fire
 const MIG_FIRE = 1.3;
+const MIG_TURN = 0.55;             // radians of bank that count as a hard turn
+export const MIG_FRESH = 2;        // seconds: a turn begun before this he has already allowed for
+const MIG_AGAIN = 0.5;             // how often one who misses comes round for another go
 const DARK_REACH = 420;            // at night an unlit bomber is only heard this close
 
 const hypot = Math.hypot;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const inCloud = (map, f) => f.agl < CLOUD_TOP && (map.clouds || []).some((c) => hypot(f.x - c.x, f.z - c.z) < c.r);
+
+// Seconds until this missile reaches you, or Infinity when it is no danger: after
+// somebody else, lost, or already gone by. Warnings go by this. One that chases
+// you from behind closes slowly, and is not urgent until it is really near.
+export function arrival(m, f) {
+  if (m.target !== 'player' || m.lost || m.done) return Infinity;
+  const to = [f.x - m.x, f.y - m.y, f.z - m.z];
+  const d = hypot(...to) || 1;
+  const nose = (to[0] * m.dir[0] + to[1] * m.dir[1] + to[2] * m.dir[2]) / d;
+  if (nose < 0) return Infinity;
+  const flat = Math.cos(f.pitch) * f.v;
+  const away = (to[0] * Math.sin(f.yaw) * flat + to[1] * Math.sin(f.pitch) * f.v + to[2] * Math.cos(f.yaw) * flat) / d;
+  return Math.max(d / (m.speed + 60), d / Math.max(20, m.speed * nose - away));
+}
 
 // Can `from` see `to`, or is there a hill in the way?
 export function lineOfSight(terrain, from, to) {
@@ -67,7 +103,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     time: 0,
     radars: map.radars.map((s) => stand(s, 'radar', 17)),
     sams: map.sams.map((s) => ({
-      ...stand(s, 'sam', 9), type: s.type || 's75', unseen: SAM[s.type || 's75'].unseen, lock: 0, reload: 0, locking: false,
+      ...stand(s, 'sam', 9), type: s.type || 's75', unseen: SAM[s.type || 's75'].unseen, lock: 0, reload: 0, locking: false, gone: 99, more: 0, next: 0,
     })),
     flak: map.flak.map((s) => ({ ...stand(s, 'flak', 4), engaged: false, warnedAt: -99, wait: 0, away: 9, aim: 0 })),
     lights: (map.lights || []).map((s) => ({
@@ -84,7 +120,8 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     seen: false,         // by any radar, this moment
     hidden: false,       // in a radar's reach, but behind a hill
     lock: 0,             // the furthest any missile site has got
-    steady: 0,           // seconds you have flown without turning: flak loves it
+    steady: 0,           // seconds you have flown predictably: flak loves it
+    banked: 0,           // seconds in the present hard turn
     launched: 0,
     hits: 0,
     log: [],             // [time of warning, time of damage] for every hurt
@@ -92,6 +129,9 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
 
   let lastYaw = null;
   let lastPitch = 0;
+  let lastBank = 0;
+  let turning = 0;       // radians a second, as the gunners judge it
+  let usual = null;      // and your velocity, likewise
   let nextId = 1;
   let lookWait = 0;
   let wasLit = false;
@@ -117,7 +157,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
   const radarSees = (site, at, f) => hypot(at[0] - site.x, at[2] - site.z) < site.range && height(f) >= floorOf(site, f)
     && lineOfSight(terrain, [site.x, site.y, site.z], at);
 
-  function launch(site, f, ctx, events) {
+  function launch(site, f, ctx, events, second = false) {
     const at = [f.x, f.y, f.z];
     const flat = hypot(f.x - site.x, f.z - site.z) || 1;
     const dir = [((f.x - site.x) / flat) * 0.87, 0.48, ((f.z - site.z) / flat) * 0.87];
@@ -136,7 +176,11 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     state.launched++;
     site.reload = kind.reload[state.alert ? 1 : 0] / fierce;
     site.lock = 0;
-    events.push({ type: 'launch', missile: m, site: site.id, kind: site.type, x: site.x, y: site.y, z: site.z });
+    if (!second) {
+      site.more = (map.salvo ?? CREW.salvo) - 1;
+      site.next = CREW.gap;
+    }
+    events.push({ type: 'launch', second, missile: m, site: site.id, kind: site.type, x: site.x, y: site.y, z: site.z });
   }
 
   function detonate(m, events, ctx, damage) {
@@ -163,7 +207,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     if (!m.lost && m.target === 'player') {
       const visible = height(f) >= floorOf(site, f) && lineOfSight(terrain, [site.x, site.y, site.z], [f.x, f.y, f.z]) && site.down <= 0;
       m.blind = visible ? Math.max(0, m.blind - dt * 2) : m.blind + dt;
-      if (m.blind > 0.45) {
+      if (m.blind > CREW.blind) {
         m.lost = site.down > 0 ? 'off' : height(f) < floorOf(site, f) ? 'low' : 'hill';
         events.push({ type: 'lost', missile: m, why: m.lost });
       }
@@ -171,14 +215,14 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
 
     const d = goal ? hypot(goal.x - m.x, goal.y - m.y, goal.z - m.z) : Infinity;
     // In the last moment it can no longer change its mind.
-    if (!m.lost && m.age > 0.6 && (d > m.speed * COMMITTED || m.age < WARNING - 1)) {
+    if (!m.lost && m.age > 0.6 && (d > m.speed * CREW.committed || m.age < WARNING - 1)) {
       // Aim a little ahead of where the target is going, then turn as hard as
       // a telegraph pole can, which is not very.
       // The man at the screen is a moment behind what you are doing now.
       const lead = Math.min(3, d / m.speed) * 0.92;
       const now = m.target === 'player' ? ctx.velocity : m.target.velocity || [0, 0, 0];
       if (!m.guess) m.guess = now.slice();
-      for (let i = 0; i < 3; i++) m.guess[i] += (now[i] - m.guess[i]) * (1 - Math.exp(-dt / LAG));
+      for (let i = 0; i < 3; i++) m.guess[i] += (now[i] - m.guess[i]) * (1 - Math.exp(-dt / CREW.lag));
       const v = m.guess;
       const aim = [goal.x + v[0] * lead, goal.y + v[1] * lead, goal.z + v[2] * lead];
       if (ctx.jamming) {
@@ -211,7 +255,12 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
         const now = hypot(goal.x - m.x, goal.y - m.y, goal.z - m.z);
         // Fuse: on top of the target, or just past its closest approach.
         if (m.age >= WARNING && (now < kind.kill * 0.76 || (now > m.best + 2 && m.best < kind.near * 1.2))) detonate(m, events, ctx, damage);
-        else if (m.age >= WARNING) m.best = Math.min(m.best, now);
+        else if (m.age >= WARNING) {
+          // Gone by without going off: it does not come round again.
+          const nose = (goal.x - m.x) * m.dir[0] + (goal.y - m.y) * m.dir[1] + (goal.z - m.z) * m.dir[2];
+          if (now > m.best + 2 && nose < 0) m.lost = 'past';
+          m.best = Math.min(m.best, now);
+        }
       }
     }
     if (m.done) return;
@@ -299,7 +348,8 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     m.velocity = [Math.sin(f.yaw) * f.v * 1.3 + m.side * 90 * Math.cos(f.yaw), 75, Math.cos(f.yaw) * f.v * 1.3 - m.side * 90 * Math.sin(f.yaw)];
   }
 
-  // A MiG makes one pass: up behind you, a long look, its guns, and away.
+  // A MiG comes up behind you, takes a long look, fires and leaves. One who has
+  // missed may come round again, once, with just as long a look.
   function intercept(dt, ctx, events, damage) {
     const f = ctx.flight;
     migWait -= dt;
@@ -315,7 +365,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       const other = ctx.lure?.([x, y, z], R, 'mig');
       m = state.mig = {
         id: nextId++, phase: 'closing', t: 0, from: state.time, side, x, y, z, yaw: f.yaw, pitch: 0,
-        low: 0, hid: 0, fired: false, target: other || 'player', velocity: [0, 0, 0],
+        low: 0, hid: 0, fired: false, missed: false, again: false, target: other || 'player', velocity: [0, 0, 0],
       };
       events.push({ type: 'mig', friend: !!other, x, y, z });
     }
@@ -355,13 +405,20 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       m.fired = true;
       if (m.target !== 'player') ctx.popped?.(m.target, events);
       else if (ctx.escort) events.push({ type: 'migchased', why: 'chased', x: m.x, y: m.y, z: m.z });
-      // A hard turn and he shoots where you were going to be.
-      else if (Math.abs(f.roll) > 0.55 || state.cloud) {
+      // A hard turn as he fires and he shoots where you were going to be. Been
+      // turning all along? Then that is where he aims.
+      else if ((state.banked > 0 && state.banked < MIG_FRESH) || state.cloud) {
+        m.missed = true;
         events.push({ type: 'migmiss' });
         ctx.shake(0.4, m.side);
       } else damage(m, 0, 1, 2, 'mig', state.time - m.from, events);
     }
-    if (m.t > MIG_FIRE) sendHome(m, f);
+    if (m.t <= MIG_FIRE) return;
+    if (m.missed && !m.again && !state.cloud && R() < MIG_AGAIN) {
+      Object.assign(m, { phase: 'closing', t: 0, from: state.time, side: -m.side, fired: false, missed: false, again: true });
+      [m.x, m.y, m.z] = astern(f, 650, m.side * 120, 90);
+      events.push({ type: 'mig', friend: false, again: true, x: m.x, y: m.y, z: m.z });
+    } else sendHome(m, f);
   }
 
   // ctx: { flight, velocity, jamming, dust, escort, lure(at, rng, hunter), popped(target, events),
@@ -372,11 +429,19 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
     const at = [f.x, f.y, f.z];
     state.time += dt;
 
-    // Flak likes a straight line. Turning or changing height upsets the sums.
+    // Flak likes what it expects. Wriggling or bobbing upsets the sums; a long
+    // gentle curve does not.
     if (lastYaw !== null) {
-      const turning = Math.abs(f.yaw - lastYaw) / dt > 0.11 || Math.abs(f.pitch - lastPitch) / dt > 0.12;
-      state.steady = turning ? Math.max(0, state.steady - dt * 6) : Math.min(6, state.steady + dt);
-    }
+      const rate = (f.yaw - lastYaw) / dt;
+      const upset = Math.abs(rate - turning) > FLAK.turn || Math.abs(f.pitch - lastPitch) / dt > FLAK.pitch;
+      state.steady = upset ? Math.max(0, state.steady - dt * 6) : Math.min(FLAK.settle * 1.5, state.steady + dt);
+      const k = 1 - Math.exp(-dt / FLAK.watch);
+      turning += (rate - turning) * (1 - Math.exp(-dt / FLAK.curve));
+      for (let i = 0; i < 3; i++) usual[i] += (ctx.velocity[i] - usual[i]) * k;
+    } else usual = ctx.velocity.slice();
+    const bank = Math.abs(f.roll) > MIG_TURN ? Math.sign(f.roll) : 0;
+    state.banked = bank && bank === lastBank ? state.banked + dt : bank ? dt : 0;
+    lastBank = bank;
     lastYaw = f.yaw;
     lastPitch = f.pitch;
 
@@ -433,11 +498,22 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       if (ctx.jamming) need *= 2.6;
       else if (ctx.dust) need *= 1.35;
       const before = sam.lock;
+      sam.gone = tracking ? 0 : sam.gone + dt;
       if (tracking && !busy && sam.reload <= 0 && flat > kind.min) sam.lock = Math.min(1, sam.lock + dt / need);
-      else sam.lock = Math.max(0, sam.lock - dt * (tracking ? 0.1 : 0.6));
+      else if (tracking || sam.gone > CREW.hold) sam.lock = Math.max(0, sam.lock - dt * (tracking ? 0.1 : CREW.fade));
       sam.locking = sam.lock > before;
       if (before === 0 && sam.lock > 0) events.push({ type: 'lock', site: sam.id });
       if (sam.lock >= 1) launch(sam, f, ctx, events);
+      else if (sam.more > 0) {
+        // The second of the pair, if they can still see you to aim it.
+        sam.next -= dt;
+        if (sam.down > 0 || sam.next < -1) sam.more = 0;
+        else if (sam.next <= 0 && tracking) {
+          sam.more--;
+          sam.next = CREW.gap;
+          launch(sam, f, ctx, events, true);
+        }
+      }
       lock = Math.max(lock, sam.lock);
     }
     state.lock = lock;
@@ -464,7 +540,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       if (on && !gun.engaged) {
         gun.engaged = true;
         gun.warnedAt = state.time;
-        gun.wait = 1.2;
+        gun.wait = 1.6;
         events.push({ type: 'flakwarn', site: gun.id, x: gun.x, y: gun.y, z: gun.z });
       } else if (gun.engaged && gun.away > 3.5) gun.engaged = false;
       if (!on) continue;
@@ -472,16 +548,19 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       gun.wait -= dt;
       if (gun.wait > 0) continue;
       gun.wait = ((state.alert ? 0.62 : 0.8) * (dark ? 1.5 : 1)) / fierce;
-      // A shell is set to burst where you will be if you carry straight on.
-      const flight = 1.5 + flat / 800;
-      const straight = clamp(state.steady / 4, 0, 1);
-      const spread = 17 + 62 * (1 - straight) + (ctx.jamming ? 12 : ctx.dust ? 10 : 0) + (dark ? 45 : 0);
-      const v = ctx.velocity;
+      // A shell is set to burst where you will be if you carry on as you are.
+      const flight = FLAK.fuse + flat / FLAK.speed;
+      const straight = clamp(state.steady / FLAK.settle, 0, 1);
+      const spread = mix(FLAK.loose, FLAK.tight, straight) + (ctx.jamming ? 12 : ctx.dust ? 10 : 0) + (dark ? 45 : 0);
+      const heading = Math.atan2(usual[0], usual[2]) + turning * (flight / 2 + FLAK.watch);
+      const along = f.v * flight;
+      const x = f.x + Math.sin(heading) * along;
+      const z = f.z + Math.cos(heading) * along;
       state.shells.push({
         gun: gun.id, warnedAt: gun.warnedAt, t: 0, fuse: flight,
-        x: f.x + v[0] * flight + gauss() * spread,
-        y: Math.max(terrain.groundAt(f.x + v[0] * flight, f.z + v[2] * flight) + 8, f.y + v[1] * flight + gauss() * spread * 0.55),
-        z: f.z + v[2] * flight + gauss() * spread,
+        x: x + gauss() * spread,
+        y: Math.max(terrain.groundAt(x, z) + 8, f.y + usual[1] * flight * 0.5 + gauss() * spread * 0.55),
+        z: z + gauss() * spread,
       });
       events.push({ type: 'flakfire', site: gun.id, x: gun.x, y: gun.y, z: gun.z });
     }
@@ -492,7 +571,7 @@ export function createDefences(world, { seed = 1, fierce = 1 } = {}) {
       sh.done = true;
       const dist = hypot(sh.x - f.x, sh.y - f.y, sh.z - f.z);
       events.push({ type: 'flakburst', x: sh.x, y: sh.y, z: sh.z, dist });
-      if (damage(sh, dist, 15, 48, 'flak', state.time - sh.warnedAt, events)) {
+      if (damage(sh, dist, FLAK.kill, FLAK.near, 'flak', state.time - sh.warnedAt, events)) {
         // The gunners stop to cheer.
         const gun = state.flak.find((g) => g.id === sh.gun);
         gun.wait = CHEER;

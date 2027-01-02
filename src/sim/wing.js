@@ -44,6 +44,7 @@ const HOLDS = ['jammer', 'hunter', 'decoy', 'duster'];
 const CALLED = { flak: 'guns', s75: 'pole', s125: 'pole', light: 'lamp' };
 export const HUNT_REACH = 4200;
 const LATE = 1;         // seconds from you at which a missile can no longer be tempted
+export const TINSEL = { plain: 0.25, hard: 0.5 };  // how often a bundle fools a missile, and in a hard turn
 const TEMPTING = 0.85;  // how often a missile prefers the inflatable
 const HUNT_LEAD = 6;    // seconds short of a gun or lamp that a waiting hunter sets out
 
@@ -201,7 +202,7 @@ export function createWing(world, plan, { seed = 1 } = {}) {
     for (const m of ctx.defences.state.missiles) {
       if (m.lost || m.target !== 'player' || Math.hypot(m.x - f.x, m.y - f.y, m.z - f.z) > 1500) continue;
       // Tinsel fools some. Tinsel and a hard turn fool most.
-      if (R() < (hard ? 0.8 : 0.4)) {
+      if (R() < (hard ? TINSEL.hard : TINSEL.plain)) {
         m.lost = 'chaff';
         events.push({ type: 'lost', missile: m, why: 'chaff' });
       }

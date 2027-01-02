@@ -136,6 +136,8 @@ export const CREWS = {
   clumsy: { flying: PILOTS.clumsy, breakAt: 0, hide: false, orders: false, weave: false, sight: 'poor' },
   // Breaks late, forgets to weave, and is slow with the bombs.
   rough: { flying: PILOTS.rough, breakAt: 1.1, hide: false, orders: true, weave: false, sight: 'fair', notice: 0.5 },
+  // A good player: weaves, hides and breaks on time, and misses one thing in four.
+  decent: { flying: { ...PILOTS.rough, margin: 11, lag: 0.15, look: 2.8 }, breakAt: 1.5, hide: true, orders: true, weave: true, sight: 'fair', notice: 0.75 },
   // Flies well enough and ignores the war altogether.
   tourist: { flying: PILOTS.steady, breakAt: 0, hide: false, orders: false, weave: false, sight: 'good' },
 };

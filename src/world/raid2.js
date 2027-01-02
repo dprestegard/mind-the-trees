@@ -16,7 +16,7 @@ export const RAID2 = {
   outStart: 20300,    // and hands back here
   finish: 26500,
   corridor: 420,      // half-width of the corridor along the route
-  fierce: 1.2,         // how quick the gunners and missile crews are; 1 is ordinary
+  fierce: 1.35,        // how quick the gunners and missile crews are; 1 is ordinary
 
   // The four points you may drag on the war-room map, with how far.
   waypoints: [
@@ -119,7 +119,7 @@ export const RAID2 = {
   flak: [
     { id: 'F1', x: -780, z: 4750, range: 950, known: true },
     { id: 'F2', x: -450, z: 8150, range: 1000, known: true },
-    { id: 'F3', x: -2000, z: 10200, range: 950, known: false },
+    { id: 'F3', x: -2450, z: 10200, range: 950, known: false },
     { id: 'F4', x: 850, z: 15450, range: 1000, known: true },
     { id: 'F5', x: -350, z: 18500, range: 950, known: true },
     { id: 'F6', x: 420, z: 19550, range: 950, known: true },

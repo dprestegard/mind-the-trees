@@ -1,6 +1,6 @@
 // The instruments. US crews read feet and knots.
 
-import { MIG_CLOSE, radarFloor, UNSEEN_BELOW } from '../sim/defences.js';
+import { arrival, MIG_CLOSE, radarFloor, UNSEEN_BELOW } from '../sim/defences.js';
 import { ROLES } from '../sim/wing.js';
 import { createStripMap } from './stripmap.js';
 
@@ -125,6 +125,9 @@ export function createHud(root) {
 
     // Missiles: where from, and when to turn. And whoever is behind you.
     let soonest = Infinity;
+    let coming = 0;
+    let short = false;
+    let groping = true;       // every missile after you has lost sight of you, for now
     let n = 0;
     const point = (thing, kind) => {
       let mark = marks[n];
@@ -142,9 +145,12 @@ export function createHud(root) {
       n++;
     };
     for (const m of d.missiles) {
-      if (m.target !== 'player' || m.lost) continue;
-      const time = Math.hypot(m.x - s.x, m.y - s.y, m.z - s.z) / (m.speed + 60);
+      const time = arrival(m, s);
+      if (time === Infinity) continue;
       soonest = Math.min(soonest, time);
+      if (!m.blind) groping = false;
+      if (m.type === 's125') short = true;
+      coming++;
       point(m, '');
     }
     const mig = d.mig && d.mig.phase !== 'leaving' && d.mig.target === 'player' ? d.mig : null;
@@ -157,9 +163,10 @@ export function createHud(root) {
     let kind = '';
     if (s.phase !== 'fly') message = '';
     else if (soonest < 2.4 || shooting) [message, kind] = ['TURN HARD NOW', 'now'];
-    else if (soonest < Infinity) [message, kind] = [d.missiles.some((m) => m.type === 's125' && !m.lost) ? 'SHORT POLE: get behind a hill, or wait and turn' : 'MISSILE: get low, or wait and turn', 'missile'];
-    else if (mig) [message, kind] = ['MiG BEHIND: turn hard when he fires', 'missile'];
-    else if (d.flak.some((g) => g.engaged)) [message, kind] = ['FLAK: do not fly straight', 'flak'];
+    else if (soonest < Infinity && groping && !mig) [message, kind] = ['IT CANNOT SEE YOU: stay hidden', 'missile'];
+    else if (soonest < Infinity && !groping) [message, kind] = [short ? `${coming > 1 ? `${coming} SHORT POLES` : 'SHORT POLE'}: get behind a hill, or wait and turn` : `${coming > 1 ? `${coming} MISSILES: get low, or turn for each one` : 'MISSILE: get low, or wait and turn'}`, 'missile'];
+    else if (mig && !mig.fired) [message, kind] = [mig.again ? 'MiG COMING ROUND AGAIN: turn hard when he fires' : 'MiG BEHIND: turn hard when he fires, not before', 'missile'];
+    else if (d.flak.some((g) => g.engaged)) [message, kind] = ['FLAK: weave, a gentle curve will not do', 'flak'];
     else if (d.lit) [message, kind] = ['SEARCHLIGHT: get out of the beam', 'flak'];
     else if (d.lock > 0.05) [message, kind] = [shortOne ? 'SHORT POLE LOCKING: get behind a hill' : `MISSILE RADAR LOCKING: get low${s.pace > 0.6 ? ', or ease off' : ''}`, 'lock'];
     warn.hidden = !message;
