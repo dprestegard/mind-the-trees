@@ -91,7 +91,7 @@ These follow Dacha's rules seen from the other end, so its players already know 
 
 Every shot is announced (a caption, a sound and a visible trail) at least 3 seconds before it can hurt you.
 
-## Campaign: seven raids (proposed)
+## Campaign: seven raids
 
 | # | Raid | New | The commander's reason |
 |---|---|---|---|
@@ -103,11 +103,30 @@ Every shot is announced (a caption, a sound and a visible trail) at least 3 seco
 | 6 | Everybody, All at Once | A silo that moves around by train | The croquet lawn at HQ has a brown patch |
 | 7 | Glow in the Dark | The atomic bomber, the main complex | Nobody asks any more |
 
-**The commander (proposed): General Harlan P. Bunting**, who believes the silos exist to ruin the American lawn. That makes the two games a matched pair: one general defends his dacha, the other his lawn.
+**The commander: General Harlan P. Bunting**, who believes the silos exist to ruin the American lawn. That makes the two games a matched pair: one general defends his dacha, the other his lawn.
 
-**Finale (proposed):** the last bomb jams, and somebody must climb down and kick it. You ride it into the last silo, steering, hat in hand. This happens only once in the game.
+**How each raid is bombed** (raids 5 to 7 decided 2027-01-01)
 
-**The reveal (proposed):** the final missile bursts over the whole valley and it really is full of dandelion seeds. Bunting was right. It is the worst possible outcome. Four endings follow from two things: how many silos you hit and how many aircraft came home.
+| Raid | Style |
+|---|---|
+| 1 | The round bombsight |
+| 2 | Skip: low, and bounce it in at the front door |
+| 3 | Toss: pull up and throw it |
+| 4 | String: one press, a row of bombs |
+| 5 | Parachute: three huge bombs, one a silo, drifting on a wind that the washing lines and chimney smoke show. Drop upwind, then get clear |
+| 6 | Chase: fly up the line behind the train, hop over its tunnels, and drop on three silo wagons as their lids open |
+| 7 | Hot run: one very fast pass over the complex. Fast outruns the guns but heats the bombs, so the ring swells and shakes; ease off to steady it, then drop |
+
+**The atomic bomber's heat:** warnings first. Too hot for too long and a bomb cooks off and falls out by itself, leaving one fewer for the silos. Clouds and lakes cool it quickly, slowing down gradually. Milestone 5 reuses the rule.
+
+**Finale:** the last bomb jams, and somebody must climb down and kick it. You ride it into the last silo, steering, hat in hand, for about 25 seconds: past flak, balloons, geese and washing lines. You always reach the silo; steering well changes the medal and some jokes, never the ending. This happens only once in the game.
+
+**The reveal**, in every ending: the final missile bursts over the whole valley and it really is full of dandelion seeds. Bunting was right. It is the worst possible outcome. Four endings follow from how many of the 21 silos you hit and how many aircraft came home:
+
+| | Many home | Few home |
+|---|---|---|
+| **Many silos** | A parade, on a lawn that is already sprouting | Bunting wins, but the crews stay on with Pomidorov, who feeds them better |
+| **Few silos** | Everyone is safe, and every lawn in America goes yellow | Bunting is posted to the dacha as under-gardener |
 
 **Other voices:** a nervous navigator, a bombardier in love with the sight, a tail gunner who reports everything late, and Pomidorov, who keeps breaking in on the radio to complain about the noise.
 
